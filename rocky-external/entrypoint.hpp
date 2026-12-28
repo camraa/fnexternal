@@ -1,0 +1,35 @@
+#pragma once
+
+#include <immintrin.h>
+#include <windows.h>
+#include <wininet.h>
+#include <algorithm>
+#include <iostream>
+#include <sstream>
+#include <fstream>
+#include <cstdint>
+#include <iomanip>
+#include <string>
+#include <vector>
+#include <chrono>
+#include <thread>
+#include <exception>
+#include <stdexcept>
+
+#include "vendor/driver/driver.hpp"
+#include "utils/encryption/encryption.hpp"
+#include "utils/logging/logging.hpp"
+#include "core/sdk/math/vector.hpp"
+#include "core/sdk/enums.hpp"
+#include "core/sdk/offsets.hpp"
+#include "core/sdk/sdk.hpp"
+#include "core/cache/cache.hpp"
+#include "core/drawing/drawing.hpp"
+#include "vendor/icons/icon_manager.hpp"
+#include "core/features/aimbot/aimbot.hpp"
+#include "core/features/triggerbot/triggerbot.hpp"
+#include "core/features/esp/esp.hpp"
+#include "core/features/world/world.hpp"
+#include "core/features/features.hpp"
+#include "vendor/config/config.hpp"
+#include "core/overlay/overlay.hpp"

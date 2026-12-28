@@ -1,0 +1,40 @@
+# Build outputs
+dist/
+build/
+*.obj
+*.pdb
+*.ilk
+*.ipdb
+*.iobj
+*.exe
+*.sys
+*.log
+*.tlog
+*.lastbuildstate
+*. unsuccessfulbuild
+
+# VS / IDE
+.vs/
+*.suo
+*.user
+*.vcxproj.user
+ipch/
+*.ipch
+Browse.VC.db
+Solution.VC.db
+fileList.bin
+DocumentLayout.json
+*.vsidx
+
+# Generated driver embed (rebuilt from camra.sys via embed_driver.ps1)
+rocky-external/vendor/rose/camra_driver.hpp
+
+# Local runtime artifacts
+logs/
+*.parsed.txt
+sxstrace*
+bcdedit.txt
+
+# OS
+Thumbs.db
+desktop.ini

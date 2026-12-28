@@ -1,0 +1,77 @@
+; nmi_restoring_assembly.asm -- x64 MASM stubs for the win32k carrier
+
+.data
+    stack_id qword 0deedh
+
+.code
+    extern nmi_restoring:proc
+    extern NtUserGetCPD:qword
+    extern Win11HookFunc:qword
+
+save_general_regs macro
+    push rsp
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push rbp
+    push r8
+    push r9
+    push r10
+    push r11
+    push r12
+    push r13
+    push r14
+    push r15
+endm
+
+restore_general_regs macro
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rbp
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
+    pop rsp
+endm
+
+asm_nmi_restoring proc
+    save_general_regs
+    mov rcx, rsp
+    sub rsp, 40h
+    call nmi_restoring
+    add rsp, 40h
+    restore_general_regs
+    ret
+asm_nmi_restoring endp
+
+asm_nmi_wrapper proc
+    jmp asm_nmi_restoring
+asm_nmi_wrapper endp
+
+asm_call_driver proc
+    push qword ptr [stack_id]
+    call qword ptr [NtUserGetCPD]
+    add rsp, 8h
+    ret
+asm_call_driver endp
+
+asm_call_driver_win11 proc
+    push qword ptr [stack_id]
+    call qword ptr [Win11HookFunc]
+    add rsp, 8h
+    ret
+asm_call_driver_win11 endp
+
+end
