@@ -12,8 +12,8 @@ controller support.
 > **Project status (Dec 2026):** Both loader paths have reached the PEAUTH
 > channel in local tests (service path under test signing, kdmapper path with
 > EAC stopped). The DSE-on kdmapper path has not been validated live under EAC
-> yet, and its trace cleanup (`PiDDBCacheTable` / `MmUnloadedDrivers`) is
-> implemented in the working tree with build verification still pending.
+> yet; its trace cleanup (`PiDDBCacheTable` / `MmUnloadedDrivers`) is
+> implemented and builds cleanly, with a runtime/BSOD test still pending.
 
 ---
 
@@ -103,7 +103,7 @@ mode on behalf of the app.
      vulnerable driver, upstream kdmapper's trace cleanup runs: the
      `PiDDBCacheTable` entry is deleted under `PiDDBLock` and the driver's
      `BaseDllName` length is cleared so `MmUnloadedDrivers` does not record
-     the load (implemented in the working tree; build verification pending).
+     the load (implemented and build-verified; runtime EAC test pending).
 - **Channel client (`vendor/driver/legacy.hpp`):** allocates the shared block,
   writes the registry rendezvous, opens `\\.\PEAUTH`, and exposes typed
   transactions. On exit it unhooks/cleans up traces.
