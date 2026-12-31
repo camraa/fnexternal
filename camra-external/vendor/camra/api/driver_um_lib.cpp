@@ -47,14 +47,14 @@ extern "C" void nmi_restoring(trap_frame_t* frame) {
     uint64_t* sp = (uint64_t*)frame->rsp;
     if (!sp) return;
     while (true) {
-        if (*sp != rose::stack_id) { sp++; continue; }
-        frame->rax = rose::nmi_occured;
+        if (*sp != camra::stack_id) { sp++; continue; }
+        frame->rax = camra::nmi_occured;
         frame->rsp = (uint64_t)sp + 0x8;
         return;
     }
 }
 
-namespace rose {
+namespace camra {
 
 const char* active_hook_name() {
     if (chosen_syscall >= 0 && (unsigned)chosen_syscall < (unsigned)loader_offsets::hook_candidate_count)
@@ -79,7 +79,7 @@ __int64 send_request(void* cmd) {
     return ret;
 }
 
-bool init_roseware_lib() {
+bool init_camraware_lib() {
     if (inited) return true;
 
     HMODULE user32 = LoadLibraryW(L"user32.dll");
@@ -221,7 +221,7 @@ bool scrub_traces(const char* driver_name) {
 
 bool unload_driver(const char* driver_name) {
     if (!inited || !is_hook_ready()) {
-        if (!init_roseware_lib()) return false;
+        if (!init_camraware_lib()) return false;
     }
     scrub_traces_t req{};
     bool want_scrub = driver_name && *driver_name;
@@ -272,4 +272,4 @@ void flush_logs(void) {
     LOG_NEW_LINE("");
 }
 
-} // namespace rose
+} // namespace camra

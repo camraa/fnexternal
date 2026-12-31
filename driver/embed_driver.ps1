@@ -1,8 +1,8 @@
 param(
     [string]$SysPath = "$PSScriptRoot\..\build\camra\bin\camra.sys",
-    [string]$OutPath = "$PSScriptRoot\..\rocky-external\vendor\rose\camra_driver.hpp",
+    [string]$OutPath = "$PSScriptRoot\..\camra-external\vendor\camra\camra_driver.hpp",
     [string]$CertPath = "$PSScriptRoot\..\build\driver\camra_test.cer",
-    [string]$Namespace = 'rose',
+    [string]$Namespace = 'camra',
     [string]$Prefix = 'driver'
 )
 
@@ -48,7 +48,7 @@ if (Test-Path $CertPath) {
     [void]$csb.AppendLine('#pragma once')
     [void]$csb.AppendLine('#include <cstdint>')
     [void]$csb.AppendLine('')
-    [void]$csb.AppendLine('namespace rose {')
+    [void]$csb.AppendLine('namespace camra {')
     [void]$csb.AppendLine("    constexpr std::uint32_t test_cert_size = $($cer.Length);")
     [void]$csb.AppendLine('    constexpr std::uint8_t test_cert_der[] = {')
     $line = [System.Text.StringBuilder]::new()

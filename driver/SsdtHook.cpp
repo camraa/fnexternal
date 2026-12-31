@@ -22,7 +22,7 @@ UINT64 g_local_eproc_cr3 = 0;
 
 KSPIN_LOCK g_log_lock;
 ULONG g_log_index = 0;
-rose_log_entry_t g_log_entries[ROSE_MAX_LOG_ENTRIES];
+camra_log_entry_t g_log_entries[CAMRA_MAX_LOG_ENTRIES];
 volatile LONG g_log_lock_initialized = 0;
 
 static void EnsureLogLockInitialized() {
@@ -142,7 +142,7 @@ static void str_copy(char* dst, const char* src, ULONG maxOut) {
 }
 
 static ULONG enum_modules(PEPROCESS proc, const char* wanted, UINT64* out_base,
-                          ULONG* out_size, rose_module_info_t* fill, ULONG max_fill) {
+                          ULONG* out_size, camra_module_info_t* fill, ULONG max_fill) {
     if (!proc) return 0;
 
     PPEB peb = PsGetProcessPeb(proc);
@@ -170,12 +170,12 @@ static ULONG enum_modules(PEPROCESS proc, const char* wanted, UINT64* out_base,
         USHORT nameLen = *(USHORT*)(buf + 0x58);
         UINT64 namePtr = *(UINT64*)(buf + 0x60);
 
-        char asciiName[ROSE_MAX_PATH]{};
+        char asciiName[CAMRA_MAX_PATH]{};
         if (namePtr && nameLen && nameLen < 0x400) {
             WCHAR wide[0x200]{};
             SIZE_T want = nameLen < sizeof(wide) ? nameLen : sizeof(wide);
             if (read_proc_mem(proc, namePtr, wide, want))
-                wide_to_ascii(wide, (USHORT)(want / sizeof(WCHAR)), asciiName, ROSE_MAX_PATH);
+                wide_to_ascii(wide, (USHORT)(want / sizeof(WCHAR)), asciiName, CAMRA_MAX_PATH);
         }
 
         if (wanted && asciiName[0] && clean::ascii_ieq(asciiName, wanted)) {
@@ -184,7 +184,7 @@ static ULONG enum_modules(PEPROCESS proc, const char* wanted, UINT64* out_base,
         }
 
         if (fill && count < max_fill && asciiName[0]) {
-            str_copy(fill[count].name, asciiName, ROSE_MAX_PATH);
+            str_copy(fill[count].name, asciiName, CAMRA_MAX_PATH);
             fill[count].base = dllBase;
             fill[count].size = sizeImg;
         }
@@ -223,8 +223,8 @@ static UINT64 get_pid_by_name(const char* name) {
 }
 
 static void write_diag(ULONG64 status, ULONG64 target, ULONG64 path) {
-    rose_loader_offsets_block* blk = (rose_loader_offsets_block*)g_loader_offset_block;
-    if (!blk || !MmIsAddressValid(blk) || blk->magic != ROSE_MAGIC) return;
+    camra_loader_offsets_block* blk = (camra_loader_offsets_block*)g_loader_offset_block;
+    if (!blk || !MmIsAddressValid(blk) || blk->magic != CAMRA_MAGIC) return;
     __try {
         blk->hook_init_status = status;
         blk->hook_init_target = target;
@@ -346,16 +346,16 @@ static UINT64 find_cpd_slot(ULONG_PTR code, UINT64 known_impl, ULONG_PTR impl_ba
 
 struct original_cpd_t { __int64(__fastcall* fn)(UINT64, UINT32, UINT64); };
 
-static bool dispatch_rose(rose_command_t* cmd) {
+static bool dispatch_camra(camra_command_t* cmd) {
     if (!cmd) return false;
     cmd->status = 0;
 
     switch (cmd->call_type) {
-    case rose_cmd_ping_driver:
+    case camra_cmd_ping_driver:
         cmd->status = 1;
         return true;
-    case rose_cmd_copy_virtual_memory: {
-        rose_copy_virtual_memory_t req{};
+    case camra_cmd_copy_virtual_memory: {
+        camra_copy_virtual_memory_t req{};
         if (!cmd->sub_command_ptr || !NT_SUCCESS(read_user(&req, cmd->sub_command_ptr, sizeof(req)))) return false;
         if (!req.size || !req.src || !req.dst) return false;
         if (!req.src_cr3 || !req.dst_cr3) return false;
@@ -394,8 +394,8 @@ static bool dispatch_rose(rose_command_t* cmd) {
         cmd->status = (ok && off >= req.size) ? 1 : 0;
         return cmd->status != 0;
     }
-    case rose_cmd_get_cr3: {
-        rose_get_cr3_t req{};
+    case camra_cmd_get_cr3: {
+        camra_get_cr3_t req{};
         if (!cmd->sub_command_ptr || !NT_SUCCESS(read_user(&req, cmd->sub_command_ptr, sizeof(req)))) return false;
         req.dbg_cur_pid = (UINT64)(ULONG_PTR)PsGetCurrentProcessId();
         req.dbg_cur_proc = (UINT64)(ULONG_PTR)PsGetCurrentProcess();
@@ -423,10 +423,10 @@ static bool dispatch_rose(rose_command_t* cmd) {
         write_user(cmd->sub_command_ptr, &req, sizeof(req));
         return cmd->status != 0;
     }
-    case rose_cmd_get_module_base: {
-        rose_get_module_base_t req{};
+    case camra_cmd_get_module_base: {
+        camra_get_module_base_t req{};
         if (!cmd->sub_command_ptr || !NT_SUCCESS(read_user(&req, cmd->sub_command_ptr, sizeof(req)))) return false;
-        req.module_name[ROSE_MAX_PATH - 1] = 0;
+        req.module_name[CAMRA_MAX_PATH - 1] = 0;
         PEPROCESS proc = nullptr;
         if (NT_SUCCESS(PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)req.pid, &proc)) && proc) {
             enum_modules(proc, req.module_name, &req.module_base, nullptr, nullptr, 0);
@@ -436,10 +436,10 @@ static bool dispatch_rose(rose_command_t* cmd) {
         write_user(cmd->sub_command_ptr, &req, sizeof(req));
         return cmd->status != 0;
     }
-    case rose_cmd_get_module_size: {
-        rose_get_module_size_t req{};
+    case camra_cmd_get_module_size: {
+        camra_get_module_size_t req{};
         if (!cmd->sub_command_ptr || !NT_SUCCESS(read_user(&req, cmd->sub_command_ptr, sizeof(req)))) return false;
-        req.module_name[ROSE_MAX_PATH - 1] = 0;
+        req.module_name[CAMRA_MAX_PATH - 1] = 0;
         PEPROCESS proc = nullptr;
         if (NT_SUCCESS(PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)req.pid, &proc)) && proc) {
             enum_modules(proc, req.module_name, nullptr, (ULONG*)&req.module_size, nullptr, 0);
@@ -449,17 +449,17 @@ static bool dispatch_rose(rose_command_t* cmd) {
         write_user(cmd->sub_command_ptr, &req, sizeof(req));
         return cmd->status != 0;
     }
-    case rose_cmd_get_pid_by_name: {
-        rose_get_pid_by_name_t req{};
+    case camra_cmd_get_pid_by_name: {
+        camra_get_pid_by_name_t req{};
         if (!cmd->sub_command_ptr || !NT_SUCCESS(read_user(&req, cmd->sub_command_ptr, sizeof(req)))) return false;
-        req.name[ROSE_MAX_PATH - 1] = 0;
+        req.name[CAMRA_MAX_PATH - 1] = 0;
         req.pid = get_pid_by_name(req.name);
         cmd->status = req.pid ? 1 : 0;
         write_user(cmd->sub_command_ptr, &req, sizeof(req));
         return cmd->status != 0;
     }
-    case rose_cmd_get_ldr_data_table_entry_count: {
-        rose_get_ldr_count_t req{};
+    case camra_cmd_get_ldr_data_table_entry_count: {
+        camra_get_ldr_count_t req{};
         if (!cmd->sub_command_ptr || !NT_SUCCESS(read_user(&req, cmd->sub_command_ptr, sizeof(req)))) return false;
         PEPROCESS proc = nullptr;
         if (NT_SUCCESS(PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)req.pid, &proc)) && proc) {
@@ -470,15 +470,15 @@ static bool dispatch_rose(rose_command_t* cmd) {
         write_user(cmd->sub_command_ptr, &req, sizeof(req));
         return cmd->status != 0;
     }
-    case rose_cmd_get_data_table_entry_info: {
-        rose_get_data_table_entry_info_t req{};
+    case camra_cmd_get_data_table_entry_info: {
+        camra_get_data_table_entry_info_t req{};
         if (!cmd->sub_command_ptr || !NT_SUCCESS(read_user(&req, cmd->sub_command_ptr, sizeof(req)))) return false;
         if (!req.info_array) return false;
         PEPROCESS proc = nullptr;
         if (!NT_SUCCESS(PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)req.pid, &proc)) || !proc) return false;
 
         const ULONG cap = 512;
-        rose_module_info_t* scratch = (rose_module_info_t*)ExAllocatePoolZero(NonPagedPool, sizeof(rose_module_info_t) * cap, 'iSbH');
+        camra_module_info_t* scratch = (camra_module_info_t*)ExAllocatePoolZero(NonPagedPool, sizeof(camra_module_info_t) * cap, 'iSbH');
         if (!scratch) { ObDereferenceObject(proc); return false; }
 
         ULONG n = enum_modules(proc, nullptr, nullptr, nullptr, scratch, cap);
@@ -486,48 +486,48 @@ static bool dispatch_rose(rose_command_t* cmd) {
 
         bool ok = true;
         for (ULONG i = 0; i < n; i++) {
-            if (!NT_SUCCESS(write_user((PVOID)((PUCHAR)req.info_array + sizeof(rose_module_info_t) * i), &scratch[i], sizeof(rose_module_info_t)))) { ok = false; break; }
+            if (!NT_SUCCESS(write_user((PVOID)((PUCHAR)req.info_array + sizeof(camra_module_info_t) * i), &scratch[i], sizeof(camra_module_info_t)))) { ok = false; break; }
         }
         ExFreePoolWithTag(scratch, 'iSbH');
         cmd->status = ok ? 1 : 0;
         return ok;
     }
-    case rose_cmd_output_logs: {
-        rose_cmd_output_logs_t req{};
+    case camra_cmd_output_logs: {
+        camra_cmd_output_logs_t req{};
         if (!cmd->sub_command_ptr || !NT_SUCCESS(read_user(&req, cmd->sub_command_ptr, sizeof(req)))) return false;
         if (!req.log_array) return false;
-        UINT32 count = req.count > ROSE_MAX_LOG_ENTRIES ? ROSE_MAX_LOG_ENTRIES : req.count;
+        UINT32 count = req.count > CAMRA_MAX_LOG_ENTRIES ? CAMRA_MAX_LOG_ENTRIES : req.count;
         if (!count) return false;
 
-        rose_log_entry_t* scratch = (rose_log_entry_t*)ExAllocatePoolZero(NonPagedPool, sizeof(rose_log_entry_t) * count, 'lSbH');
+        camra_log_entry_t* scratch = (camra_log_entry_t*)ExAllocatePoolZero(NonPagedPool, sizeof(camra_log_entry_t) * count, 'lSbH');
         if (!scratch) return false;
 
         EnsureLogLockInitialized();
         KIRQL irql = KeAcquireSpinLockRaiseToDpc(&g_log_lock);
-        RtlCopyMemory(scratch, g_log_entries, sizeof(rose_log_entry_t) * count);
+        RtlCopyMemory(scratch, g_log_entries, sizeof(camra_log_entry_t) * count);
         KeReleaseSpinLock(&g_log_lock, irql);
 
-        bool ok = NT_SUCCESS(write_user(req.log_array, scratch, sizeof(rose_log_entry_t) * count));
+        bool ok = NT_SUCCESS(write_user(req.log_array, scratch, sizeof(camra_log_entry_t) * count));
         ExFreePoolWithTag(scratch, 'lSbH');
         cmd->status = ok ? 1 : 0;
         return ok;
     }
-    case rose_cmd_remove_from_system_page_tables:
+    case camra_cmd_remove_from_system_page_tables:
         cmd->status = 1;
         return true;
-    case rose_cmd_scrub_traces: {
-        rose_scrub_traces_t req{};
+    case camra_cmd_scrub_traces: {
+        camra_scrub_traces_t req{};
         if (!cmd->sub_command_ptr || !NT_SUCCESS(read_user(&req, cmd->sub_command_ptr, sizeof(req)))) return false;
-        req.driver_name[ROSE_SCRUB_NAME_MAX - 1] = 0;
+        req.driver_name[CAMRA_SCRUB_NAME_MAX - 1] = 0;
         ULONG hits = 0;
-        if ((req.flags & ROSE_SCRUB_MM_UNLOADED) && req.driver_name[0])
+        if ((req.flags & CAMRA_SCRUB_MM_UNLOADED) && req.driver_name[0])
             hits = SsdtHook::ScrubTraces(req.driver_name);
         req.flags = hits;
         cmd->status = 1;
         write_user(cmd->sub_command_ptr, &req, sizeof(req));
         return true;
     }
-    case rose_cmd_unload_driver:
+    case camra_cmd_unload_driver:
         cmd->status = 1;
         return true;
     default:
@@ -544,19 +544,19 @@ void RememberImageRange(PVOID base, ULONG size) {
     g_image_size = size;
 }
 
-void RoseLog(const char* fmt, ...) {
+void CamraLog(const char* fmt, ...) {
     EnsureLogLockInitialized();
-    char buf[ROSE_MAX_LOG_MSG]{};
+    char buf[CAMRA_MAX_LOG_MSG]{};
     va_list args;
     va_start(args, fmt);
     RtlStringCchVPrintfA(buf, sizeof(buf), fmt, args);
     va_end(args);
 
     KIRQL irql = KeAcquireSpinLockRaiseToDpc(&g_log_lock);
-    ULONG idx = g_log_index % ROSE_MAX_LOG_ENTRIES;
+    ULONG idx = g_log_index % CAMRA_MAX_LOG_ENTRIES;
     g_log_entries[idx].present = 1;
     RtlCopyMemory(g_log_entries[idx].payload, buf, sizeof(buf));
-    g_log_entries[idx].payload[ROSE_MAX_LOG_MSG - 1] = 0;
+    g_log_entries[idx].payload[CAMRA_MAX_LOG_MSG - 1] = 0;
     g_log_index++;
     KeReleaseSpinLock(&g_log_lock, irql);
 }
@@ -626,12 +626,12 @@ ULONG ScrubTraces(const char* driver_name) {
     if (deref && deref != g_MmUnloadedDrivers && MmIsAddressValid((PVOID)deref))
         hits += scrub_unloaded_array(deref, driver_name);
 
-    RoseLog("scrub: name=%s hits=%u", driver_name, hits);
+    CamraLog("scrub: name=%s hits=%u", driver_name, hits);
     return hits;
 }
 
 static __int64 __fastcall NtUserGetCPDHook(UINT64 hwnd, UINT32 flags, UINT64 dw_data) {
-    const UINT32 expected = g_session_token ? g_session_token : (UINT32)ROSE_CALLER_SIGNATURE;
+    const UINT32 expected = g_session_token ? g_session_token : (UINT32)CAMRA_CALLER_SIGNATURE;
 
     if (flags == expected &&
         g_hook_state == 1 &&
@@ -640,13 +640,13 @@ static __int64 __fastcall NtUserGetCPDHook(UINT64 hwnd, UINT32 flags, UINT64 dw_
         KeGetCurrentIrql() == PASSIVE_LEVEL)
     {
         void* cmd_ptr = (void*)(ULONG_PTR)hwnd;
-        if (!um_range_ok(cmd_ptr, sizeof(rose_command_t))) return 0;
+        if (!um_range_ok(cmd_ptr, sizeof(camra_command_t))) return 0;
 
-        rose_command_t cmd{};
+        camra_command_t cmd{};
         if (!NT_SUCCESS(read_user(&cmd, cmd_ptr, sizeof(cmd)))) return 0;
-        if ((UINT)cmd.call_type > (UINT)rose_cmd_scrub_traces) return 0;
+        if ((UINT)cmd.call_type > (UINT)camra_cmd_scrub_traces) return 0;
 
-        dispatch_rose(&cmd);
+        dispatch_camra(&cmd);
         UCHAR st = cmd.status ? 1 : 0;
         write_user(cmd_ptr, &st, 1);
         return 0;
@@ -665,15 +665,15 @@ bool Initialize(ULONG64 loaderOffsetBlock) {
 
     g_loader_offset_block = loaderOffsetBlock;
 
-    rose_loader_offsets_block* blk = (rose_loader_offsets_block*)loaderOffsetBlock;
-    bool blk_ok = blk && MmIsAddressValid(blk) && blk->magic == ROSE_MAGIC;
+    camra_loader_offsets_block* blk = (camra_loader_offsets_block*)loaderOffsetBlock;
+    bool blk_ok = blk && MmIsAddressValid(blk) && blk->magic == CAMRA_MAGIC;
 
     LARGE_INTEGER t{};
     KeQuerySystemTime(&t);
     ULONG seed = (ULONG)t.QuadPart ^ (ULONG)(t.QuadPart >> 32) ^ (ULONG)__readcr3() ^ (ULONG)PsGetCurrentProcessId();
     ULONG token = 0;
     for (int i = 0; i < 4 && !token; i++) token = RtlRandomEx(&seed);
-    g_session_token = token ? token : (ULONG)ROSE_CALLER_SIGNATURE;
+    g_session_token = token ? token : (ULONG)CAMRA_CALLER_SIGNATURE;
     if (blk_ok) {
         __try { blk->session_token = g_session_token; } __except (EXCEPTION_EXECUTE_HANDLER) { }
     }
@@ -785,7 +785,7 @@ bool Initialize(ULONG64 loaderOffsetBlock) {
         if (attached) { KeUnstackDetachProcess(&apc); ObDereferenceObject(session); }
         g_hook_state = 0;
         write_diag(0x4045, 0, 0);
-        RoseLog("hook: no slot found (hits=0x%llX)", scan_hits);
+        CamraLog("hook: no slot found (hits=0x%llX)", scan_hits);
         return false;
     }
 
@@ -814,7 +814,7 @@ bool Initialize(ULONG64 loaderOffsetBlock) {
         } __except (EXCEPTION_EXECUTE_HANDLER) { }
     }
 
-    RoseLog("hook: installed slot=0x%llX path=%u chosen=%u", slot, path, chosen);
+    CamraLog("hook: installed slot=0x%llX path=%u chosen=%u", slot, path, chosen);
     return true;
 }
 

@@ -312,8 +312,8 @@ NTSTATUS DriversMaain(PVOID lpBaseAddress, ULONG64 loaderOffsetBlock) {
     driver_main();
 
     __try {
-        rose_loader_offsets_block* blk = (rose_loader_offsets_block*)loaderOffsetBlock;
-        if (blk && MmIsAddressValid(blk) && blk->magic == ROSE_MAGIC) {
+        camra_loader_offsets_block* blk = (camra_loader_offsets_block*)loaderOffsetBlock;
+        if (blk && MmIsAddressValid(blk) && blk->magic == CAMRA_MAGIC) {
             blk->diag_peauth_status = g_peauth_status;
             blk->diag_peauth_slot = g_peauth_slot;
             blk->diag_peauth_orig = g_peauth_orig;

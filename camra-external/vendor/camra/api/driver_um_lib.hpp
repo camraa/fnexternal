@@ -7,7 +7,7 @@
 #include <Windows.h>
 #include <string>
 
-namespace rose {
+namespace camra {
 
 constexpr uint64_t stack_id = 0xdeed;
 constexpr uint64_t nmi_occured = 0x01010101;
@@ -25,7 +25,7 @@ inline void set_session_token(uint32_t token) { session_token_value = token ? to
 inline void set_channel_ok(bool ok) { channel_ok = ok; }
 
 inline uint32_t detect_os_build() {
-    // Never cached: callers ask before init_roseware_lib() has run.
+    // Never cached: callers ask before init_camraware_lib() has run.
     RTL_OSVERSIONINFOW os_info{};
     os_info.dwOSVersionInfoSize = sizeof(os_info);
     typedef LONG(WINAPI* RtlGetVersion_t)(PRTL_OSVERSIONINFOW);
@@ -44,7 +44,7 @@ inline bool is_win11_23h2_or_newer() {
 const char* active_hook_name();
 bool        is_hook_ready();
 
-bool     init_roseware_lib();
+bool     init_camraware_lib();
 __int64  send_request(void* cmd);
 
 bool     copy_virtual_memory(uint64_t src_cr3, uint64_t dst_cr3, void* src, void* dst, uint64_t size);

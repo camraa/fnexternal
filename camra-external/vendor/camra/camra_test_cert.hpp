@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace rose {
+namespace camra {
     constexpr std::uint32_t test_cert_size = 782;
     constexpr std::uint8_t test_cert_der[] = {
         0x30, 0x82, 0x03, 0x0A, 0x30, 0x82, 0x01, 0xF2, 0xA0, 0x03, 0x02, 0x01,

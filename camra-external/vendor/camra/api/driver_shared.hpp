@@ -108,7 +108,7 @@ struct command_t {
     void*        sub_command_ptr;
 };
 
-static_assert(sizeof(command_t) == sizeof(void*) + 8, "command_t ABI drift vs rose_command_t");
+static_assert(sizeof(command_t) == sizeof(void*) + 8, "command_t ABI drift vs camra_command_t");
 static_assert(sizeof(copy_virtual_memory_t) == 40, "copy_virtual_memory_t ABI drift");
 static_assert(sizeof(get_cr3_t) == 88, "get_cr3_t ABI drift");
 static_assert(sizeof(log_entry_t) == 257, "log_entry_t ABI drift");

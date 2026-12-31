@@ -2,17 +2,17 @@
 
 #include "stdafx.h"
 
-#define ROSE_MAGIC 0x4F444650
-#define ROSE_VERSION 4
+#define CAMRA_MAGIC 0x4F444650
+#define CAMRA_VERSION 4
 
-#define ROSE_CALLER_SIGNATURE 0x6969
-#define ROSE_MAX_PATH 260
-#define ROSE_MAX_LOG_ENTRIES 512
-#define ROSE_MAX_LOG_MSG 256
-#define ROSE_SCRUB_NAME_MAX 64
-#define ROSE_SCRUB_MM_UNLOADED 0x1
+#define CAMRA_CALLER_SIGNATURE 0x6969
+#define CAMRA_MAX_PATH 260
+#define CAMRA_MAX_LOG_ENTRIES 512
+#define CAMRA_MAX_LOG_MSG 256
+#define CAMRA_SCRUB_NAME_MAX 64
+#define CAMRA_SCRUB_MM_UNLOADED 0x1
 
-struct rose_loader_offsets_block {
+struct camra_loader_offsets_block {
     ULONG   magic;
     ULONG   version;
     ULONG   size;
@@ -59,28 +59,28 @@ struct rose_loader_offsets_block {
     ULONG64 session_token;
 };
 
-enum rose_call_types : unsigned int {
-    rose_cmd_get_pid_by_name = 0,
-    rose_cmd_get_cr3,
-    rose_cmd_get_module_base,
-    rose_cmd_get_module_size,
-    rose_cmd_get_ldr_data_table_entry_count,
-    rose_cmd_get_data_table_entry_info,
-    rose_cmd_copy_virtual_memory,
-    rose_cmd_output_logs,
-    rose_cmd_remove_from_system_page_tables,
-    rose_cmd_unload_driver,
-    rose_cmd_ping_driver,
-    rose_cmd_scrub_traces,
+enum camra_call_types : unsigned int {
+    camra_cmd_get_pid_by_name = 0,
+    camra_cmd_get_cr3,
+    camra_cmd_get_module_base,
+    camra_cmd_get_module_size,
+    camra_cmd_get_ldr_data_table_entry_count,
+    camra_cmd_get_data_table_entry_info,
+    camra_cmd_copy_virtual_memory,
+    camra_cmd_output_logs,
+    camra_cmd_remove_from_system_page_tables,
+    camra_cmd_unload_driver,
+    camra_cmd_ping_driver,
+    camra_cmd_scrub_traces,
 };
 
-struct rose_command_t {
+struct camra_command_t {
     UCHAR status;
-    rose_call_types call_type;
+    camra_call_types call_type;
     void* sub_command_ptr;
 };
 
-struct rose_copy_virtual_memory_t {
+struct camra_copy_virtual_memory_t {
     UINT64 src_cr3;
     UINT64 dst_cr3;
     void* src;
@@ -88,7 +88,7 @@ struct rose_copy_virtual_memory_t {
     UINT64 size;
 };
 
-struct rose_get_cr3_t {
+struct camra_get_cr3_t {
     UINT64 pid;
     UINT64 cr3;
     UINT64 dbg_lookup;
@@ -102,64 +102,64 @@ struct rose_get_cr3_t {
     UINT64 dbg_entry_cr3;
 };
 
-struct rose_get_module_base_t {
-    char module_name[ROSE_MAX_PATH];
+struct camra_get_module_base_t {
+    char module_name[CAMRA_MAX_PATH];
     UINT64 pid;
     UINT64 module_base;
 };
 
-struct rose_get_module_size_t {
-    char module_name[ROSE_MAX_PATH];
+struct camra_get_module_size_t {
+    char module_name[CAMRA_MAX_PATH];
     UINT64 pid;
     UINT64 module_size;
 };
 
-struct rose_get_pid_by_name_t {
-    char name[ROSE_MAX_PATH];
+struct camra_get_pid_by_name_t {
+    char name[CAMRA_MAX_PATH];
     UINT64 pid;
 };
 
-struct rose_get_ldr_count_t {
+struct camra_get_ldr_count_t {
     UINT64 pid;
     UINT64 count;
 };
 
-struct rose_module_info_t {
-    char name[ROSE_MAX_PATH];
+struct camra_module_info_t {
+    char name[CAMRA_MAX_PATH];
     UINT64 base;
     UINT64 size;
 };
 
-struct rose_get_data_table_entry_info_t {
+struct camra_get_data_table_entry_info_t {
     UINT64 pid;
-    rose_module_info_t* info_array;
+    camra_module_info_t* info_array;
 };
 
-struct rose_log_entry_t {
+struct camra_log_entry_t {
     UCHAR present;
-    char payload[ROSE_MAX_LOG_MSG];
+    char payload[CAMRA_MAX_LOG_MSG];
 };
 
-struct rose_cmd_output_logs_t {
+struct camra_cmd_output_logs_t {
     UINT32 count;
-    rose_log_entry_t* log_array;
+    camra_log_entry_t* log_array;
 };
 
-struct rose_scrub_traces_t {
-    char driver_name[ROSE_SCRUB_NAME_MAX];
+struct camra_scrub_traces_t {
+    char driver_name[CAMRA_SCRUB_NAME_MAX];
     UINT32 flags;
     UINT32 reserved;
 };
 
-static_assert(sizeof(rose_command_t) == sizeof(void*) + 8, "command_t ABI drift vs rose_command_t");
-static_assert(sizeof(rose_copy_virtual_memory_t) == 40, "copy_virtual_memory_t ABI drift");
-static_assert(sizeof(rose_get_cr3_t) == 88, "get_cr3_t ABI drift");
-static_assert(sizeof(rose_log_entry_t) == 257, "log_entry_t ABI drift");
-static_assert(sizeof(rose_scrub_traces_t) == 72, "scrub_traces_t ABI drift");
+static_assert(sizeof(camra_command_t) == sizeof(void*) + 8, "command_t ABI drift vs camra_command_t");
+static_assert(sizeof(camra_copy_virtual_memory_t) == 40, "copy_virtual_memory_t ABI drift");
+static_assert(sizeof(camra_get_cr3_t) == 88, "get_cr3_t ABI drift");
+static_assert(sizeof(camra_log_entry_t) == 257, "log_entry_t ABI drift");
+static_assert(sizeof(camra_scrub_traces_t) == 72, "scrub_traces_t ABI drift");
 
 namespace SsdtHook {
     bool Initialize(ULONG64 loaderOffsetBlock = 0);
     void RememberImageRange(PVOID base, ULONG size);
-    void RoseLog(const char* fmt, ...);
+    void CamraLog(const char* fmt, ...);
     ULONG ScrubTraces(const char* driver_name);
 }

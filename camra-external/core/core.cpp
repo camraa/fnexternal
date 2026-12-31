@@ -8,12 +8,12 @@
 #include "../features/esp/esp_frame.hpp"
 
 #include "../vendor/driver/driver.hpp"
-#include "../vendor/rose/rose_loader.hpp"
+#include "../vendor/camra/camra_loader.hpp"
 #include "../vendor/driver/legacy.hpp"
 #include "../utils/gamepath/gamepath.hpp"
 #include "../utils/logging/logging.hpp"
 #include "../launcher/launcher.hpp"
-#include "../vendor/rose/api/driver_um_lib.hpp"
+#include "../vendor/camra/api/driver_um_lib.hpp"
 
 #include <Windows.h>
 #include <cstdio>
@@ -52,9 +52,9 @@ void core_class::start() {
     logging::print("build %s %s | exe: %s", __DATE__, __TIME__, logging::file_path());
 
     // The build number decides the channel, not the ping.
-    const bool win11_hook_ok = rose::is_win11_23h2_or_newer();
+    const bool win11_hook_ok = camra::is_win11_23h2_or_newer();
     logging::print("os: build %lu (%s)",
-        (unsigned long)rose::detect_os_build(),
+        (unsigned long)camra::detect_os_build(),
         win11_hook_ok ? "23H2+ hook channel" : "pre-23H2, PEAUTH preferred");
 
     const bool existing_channel = g_driver->verify_connection();
@@ -76,17 +76,17 @@ void core_class::start() {
     } else if (!existing_channel) {
         // PEAUTH skips the syscall hook; it does not skip the load. The driver is
         // always mapped -- there is no path where it is not.
-        if (!rose_loader::load_driver()) {
+        if (!camra_loader::load_driver()) {
             logging::print("driver load failed — service load and kdmapper fallback both failed");
             logging::print("  check DSE/test-signing state, EAC driver state, and loader console output");
             logging::print("  trying PEAUTH legacy channel...");
         }
 
-        rose::set_chosen_syscall(rose_loader::chosen_syscall());
-        rose::set_session_token(rose_loader::session_token());
+        camra::set_chosen_syscall(camra_loader::chosen_syscall());
+        camra::set_session_token(camra_loader::session_token());
 
-        if (rose_loader::driver_status_valid()) {
-            const uint64_t ds = rose_loader::driver_status();
+        if (camra_loader::driver_status_valid()) {
+            const uint64_t ds = camra_loader::driver_status();
             logging::print("[channel] driver status=0x%llX (bit0=peauth found, bit1=orig, bit2=dispatch swapped, "
                            "bit3=hidden hook, bit4=all failed, bit5=unhooked, bit6=cave trampoline, bit7=service)",
                            (unsigned long long)ds);
@@ -94,7 +94,7 @@ void core_class::start() {
             logging::print("[channel] driver status unavailable");
         }
 
-        const rose_loader::channel_state ch = rose_loader::channel();
+        const camra_loader::channel_state ch = camra_loader::channel();
         if (ch.probed) {
             logging::print("[channel] probe ok=%d status=0x%08lX "
                            "(0=image answers, FFFFFFFF=no echo, FFFFFFFE=device closed)",
@@ -110,7 +110,7 @@ void core_class::start() {
                     legacy::cleanup_traces();
                     logging::print("driver connection established (PEAUTH)");
                     SetConsoleCtrlHandler(lnc_ctrl_handler, TRUE);
-                    rose::flush_logs();
+                    camra::flush_logs();
                     initialize();
                     return;
                 }
@@ -122,7 +122,7 @@ void core_class::start() {
         logging::print("verifying driver connection...");
         bool connected = false;
         for (int attempt = 0; attempt < 3 && !connected; attempt++) {
-            rose::inited = false;
+            camra::inited = false;
             if (g_driver->verify_connection()) connected = true;
             else if (attempt < 2) Sleep(100);
         }
@@ -140,12 +140,12 @@ void core_class::start() {
 
         if (!connected) {
             logging::print("driver connection failed - driver not loaded");
-            rose::inited = false;
+            camra::inited = false;
             if (g_driver->use_legacy) legacy::detach();
             // A mapped-but-unreachable image still owns the PEAUTH slot, and the
-            // kernel RoseLog is the only way to diagnose a hook that never installed.
-            rose::init_roseware_lib();
-            rose::flush_logs();
+            // kernel CamraLog is the only way to diagnose a hook that never installed.
+            camra::init_camraware_lib();
+            camra::flush_logs();
             std::cin.get();
             return;
         }
@@ -155,7 +155,7 @@ void core_class::start() {
 
     logging::print("driver connection established");
     SetConsoleCtrlHandler(lnc_ctrl_handler, TRUE);
-    rose::flush_logs();
+    camra::flush_logs();
 
     if (!application_runtime::is_running()) return;
     initialize();
@@ -222,15 +222,15 @@ void core_class::initialize() {
         }
     } else {
         for (int attempt = 0; attempt < 10 && !base_resolved; attempt++) {
-            const uint64_t cr3 = rose::get_cr3(g_driver->pid);
+            const uint64_t cr3 = camra::get_cr3(g_driver->pid);
             if (!cr3) { Sleep(1000); continue; }
             g_driver->cr3 = (uintptr_t)cr3;
 
-            const uint64_t module_count = rose::get_ldr_data_table_entry_count(g_driver->pid);
+            const uint64_t module_count = camra::get_ldr_data_table_entry_count(g_driver->pid);
             if (!module_count) { Sleep(1000); continue; }
 
             std::vector<module_info_t> modules((size_t)module_count);
-            if (!rose::get_data_table_entry_info(g_driver->pid, modules.data())) {
+            if (!camra::get_data_table_entry_info(g_driver->pid, modules.data())) {
                 Sleep(1000);
                 continue;
             }
@@ -287,7 +287,7 @@ void supervisor_loop() {
                     logging::print("[supervisor] base re-resolved at 0x%016llX",
                                    (unsigned long long)g_driver->image_base);
             } else {
-                const uint64_t cr3 = rose::get_cr3(window_pid);
+                const uint64_t cr3 = camra::get_cr3(window_pid);
                 if (cr3) {
                     g_driver->cr3 = (uintptr_t)cr3;
                     if (g_driver->get_image_base() == 0 && g_driver->image_base)

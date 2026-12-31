@@ -3,9 +3,9 @@
 bool driver_class::verify_connection() {
     if (use_legacy) return verify_legacy();
 
-    if (!rose::init_roseware_lib()) return false;
+    if (!camra::init_camraware_lib()) return false;
 
-    m_local_cr3 = rose::get_cr3(GetCurrentProcessId());
+    m_local_cr3 = camra::get_cr3(GetCurrentProcessId());
     if (!m_local_cr3) {
         last_status = -1;
         return false;
@@ -59,7 +59,7 @@ LONG driver_class::get_image_base() {
         return 0;
     }
 
-    const uint64_t base = rose::get_module_base(m_process_name.c_str(), pid);
+    const uint64_t base = camra::get_module_base(m_process_name.c_str(), pid);
     if (!base) {
         image_base = 0;
         return -1;
@@ -79,7 +79,7 @@ LONG driver_class::get_cr3(uintptr_t base) {
         return 0;
     }
 
-    cr3 = (uintptr_t)rose::get_cr3(pid);
+    cr3 = (uintptr_t)camra::get_cr3(pid);
     if (!cr3) return -1;
 
     return 0;
@@ -111,7 +111,7 @@ void driver_class::read_memory(uintptr_t address, PVOID buffer, size_t size) {
         return;
     }
 
-    const bool ok = rose::copy_virtual_memory(cr3, m_local_cr3, (void*)address, buffer, size);
+    const bool ok = camra::copy_virtual_memory(cr3, m_local_cr3, (void*)address, buffer, size);
     last_status = ok ? 0 : -1;
     if (ok) read_ok_count++; else read_fail_count++;
 }
@@ -128,6 +128,6 @@ void driver_class::write_memory(uintptr_t address, PVOID buffer, size_t size) {
         return;
     }
 
-    const bool ok = rose::copy_virtual_memory(m_local_cr3, cr3, buffer, (void*)address, size);
+    const bool ok = camra::copy_virtual_memory(m_local_cr3, cr3, buffer, (void*)address, size);
     last_status = ok ? 0 : -1;
 }

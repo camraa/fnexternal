@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-namespace rose_loader {
+namespace camra_loader {
 
 struct channel_state {
     bool     probed = false;
@@ -147,7 +147,7 @@ inline bool DeployDriverImage(std::wstring& out_path) {
     if (h == INVALID_HANDLE_VALUE) return false;
 
     DWORD written = 0;
-    const BOOL ok = WriteFile(h, rose::driver_bytes, (DWORD)rose::driver_size,
+    const BOOL ok = WriteFile(h, camra::driver_bytes, (DWORD)camra::driver_size,
                               &written, nullptr);
     FlushFileBuffers(h);
     CloseHandle(h);
@@ -155,7 +155,7 @@ inline bool DeployDriverImage(std::wstring& out_path) {
     // mark as system file to blend with the other drivers
     SetFileAttributesW(out_path.c_str(), FILE_ATTRIBUTE_SYSTEM);
 
-    return ok && written == rose::driver_size;
+    return ok && written == camra::driver_size;
 }
 
 // ---------------------------------------------------------------------------
@@ -200,7 +200,7 @@ inline bool load_via_kdmapper() {
 
     NTSTATUS entry_status = STATUS_UNSUCCESSFUL;
     const ULONG64 base = kdmapper::MapDriver(
-        const_cast<BYTE*>(rose_kd::driver_bytes),
+        const_cast<BYTE*>(camra_kd::driver_bytes),
         0, 0,
         false,              // keep image mapped (driver lives there)
         false,              // keep headers; driver erases its own header in entry

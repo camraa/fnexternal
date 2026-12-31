@@ -129,7 +129,7 @@ void cache_system::update_cache() {
     screen_height = overlay.get_height();
 
     if (!g_driver->use_legacy) {
-        const uint64_t fresh_cr3 = rose::get_cr3(g_driver->pid);
+        const uint64_t fresh_cr3 = camra::get_cr3(g_driver->pid);
         if (fresh_cr3) g_driver->cr3 = (uintptr_t)fresh_cr3;
     }
 

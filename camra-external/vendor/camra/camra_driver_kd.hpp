@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace rose_kd {
+namespace camra_kd {
     constexpr std::uint64_t driver_size = 51592;
     constexpr std::uint8_t driver_bytes[] = {
         0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
