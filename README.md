@@ -9,11 +9,14 @@ controller support.
 > violates Epic Games' Terms of Service and can get your account banned. Use at
 > your own risk.
 
-> **Project status (Dec 2026):** Both loader paths have reached the PEAUTH
-> channel in local tests (service path under test signing, kdmapper path with
-> EAC stopped). The DSE-on kdmapper path has not been validated live under EAC
-> yet; its trace cleanup (`PiDDBCacheTable` / `MmUnloadedDrivers`) is
-> implemented and builds cleanly, with a runtime/BSOD test still pending.
+> **Project status (Dec 2026):** Both loader paths have been verified live on
+> Windows 10 19045. The service path was tested under test signing; the
+> DSE-on kdmapper path was verified with test signing off (log
+> `run-20261231-215436`): code-integrity rejection fell back to kdmapper, the
+> vulnerable driver mapped `camra_kd.sys`, trace cleanup logged
+> `PiDDBCacheTable Cleaned` + `MmUnloadedDrivers Cleaned`, PEAUTH answered and
+> the Fortnite process was found from `F:\Epic Games\Fortnite`. EAC live
+> detection/ban risk remains untested.
 
 ---
 
@@ -103,7 +106,8 @@ mode on behalf of the app.
      vulnerable driver, upstream kdmapper's trace cleanup runs: the
      `PiDDBCacheTable` entry is deleted under `PiDDBLock` and the driver's
      `BaseDllName` length is cleared so `MmUnloadedDrivers` does not record
-     the load (implemented and build-verified; runtime EAC test pending).
+     the load (implemented, build-verified, and verified live on Win10 19045
+     with test signing off).
 - **Channel client (`vendor/driver/legacy.hpp`):** allocates the shared block,
   writes the registry rendezvous, opens `\\.\PEAUTH`, and exposes typed
   transactions. On exit it unhooks/cleans up traces.
