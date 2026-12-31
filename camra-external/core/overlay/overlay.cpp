@@ -1,7 +1,6 @@
 #include <shobjidl.h>
 #include "overlay.hpp"
 
-#include "window_contents.hpp"
 #include "../input/gui_input.hpp"
 #include "../features/features.hpp"
 #include "../input/controller.hpp"
@@ -34,6 +33,12 @@ namespace {
 // Input sink, which ignores VK_INSERT so the toggle is polled here.
 constexpr int kMenuToggleKey = VK_INSERT;
 
+constexpr wchar_t kOverlayClass[] = L"CamraOverlayWindow";
+
+LRESULT CALLBACK overlay_window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
 void overlay_limit_frame_queue(ID3D11Device* device) {
     if (!device) return;
     IDXGIDevice1* dxgi = nullptr;
@@ -61,47 +66,15 @@ void overlay_sync_input_style(HWND hwnd, bool menu_open) {
     if (menu_open) style &= ~WS_EX_TRANSPARENT;
     else           style |= WS_EX_TRANSPARENT;
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
-
-    const BYTE alpha = menu_open ? 255 : 240;
-    SetLayeredWindowAttributes(hwnd, RGB(0, 0, 0), alpha, LWA_ALPHA);
+    // Black is the transparent color key for the layered window; keep it
+    // active for both input states so rendering never becomes opaque.
+    SetLayeredWindowAttributes(hwnd, RGB(0, 0, 0), 0, LWA_COLORKEY);
 }
 
 struct overlay_frame_probe {
     std::chrono::steady_clock::time_point stamps[5]{};
     void mark(int stage) { if (stage >= 0 && stage < 5) stamps[stage] = std::chrono::steady_clock::now(); }
 };
-
-struct native_contents_result { unsigned children = 0, clipped = 0, failed = 0; };
-
-native_contents_result overlay_hide_osk_contents(HWND hwnd) {
-    native_contents_result result{};
-    if (!hwnd) return result;
-
-    EnumChildWindows(hwnd, [](HWND child, LPARAM lparam) -> BOOL {
-        auto* r = reinterpret_cast<native_contents_result*>(lparam);
-        ++r->children;
-
-        HRGN region = CreateRectRgn(0, 0, 0, 0);
-        if (region) {
-            if (SetWindowRgn(child, region, FALSE)) ++r->clipped;
-            else { DeleteObject(region); ++r->failed; }
-        } else {
-            ++r->failed;
-        }
-
-        ShowWindow(child, SW_HIDE);
-        SetWindowLongA(child, GWL_STYLE, WS_POPUP);
-        SetWindowPos(child, HWND_BOTTOM, -2000, -2000, 1, 1,
-                     SWP_NOACTIVATE | SWP_NOZORDER | SWP_HIDEWINDOW);
-        SetWindowTextA(child, "");
-        SetWindowTextW(child, L"");
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&result));
-
-    logging::print("[overlay] native contents: children=%u clipped=%u failed=%u",
-                   result.children, result.clipped, result.failed);
-    return result;
-}
 
 void overlay_remove_from_taskbar(HWND hwnd) {
     if (!hwnd) return;
@@ -181,74 +154,24 @@ HWND overlay_find_game_window(DWORD driver_pid) {
     return state.fallback_any;
 }
 
-HWND overlay_find_osk_window() {
-    ShellExecuteA(nullptr, "open", "osk.exe", nullptr, nullptr, SW_HIDE);
+// Own overlay window instead of hijacking osk.exe: it is transparent via a
+// black color key, disappears automatically if the process is killed, and can
+// never leave a white On-Screen Keyboard window behind.
+HWND overlay_create_window() {
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
 
-    HWND hwnd = nullptr;
-    for (int attempt = 0; attempt < 150 && !hwnd; attempt++) {
-        hwnd = FindWindowA("OSKMainClass", nullptr);
-        if (!hwnd) hwnd = FindWindowW(L"OSKMainClass", nullptr);
-        if (!hwnd) hwnd = FindWindowA("OSK", nullptr);
-        if (!hwnd) hwnd = FindWindowA("On-Screen Keyboard", nullptr);
-        if (!hwnd) hwnd = FindWindowExA(nullptr, nullptr, "OSKMainClass", nullptr);
-        if (!hwnd && attempt % 30 == 29)
-            ShellExecuteA(nullptr, "open", "osk.exe", nullptr, nullptr, SW_HIDE);
-        if (!hwnd) Sleep(100);
-    }
-    return hwnd;
-}
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = overlay_window_proc;
+    wc.hInstance = instance;
+    wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
+    wc.lpszClassName = kOverlayClass;
+    RegisterClassExW(&wc);
 
-void overlay_update_menu_blur(HWND hwnd) {
-    static bool blur_on = false;
-    static RECT last[2]{};
-
-    RECT rects[2]{};
-    const bool visible[2] = { g_interface.menu_visible, g_interface.panel_visible };
-
-    if (!visible[0] && !visible[1]) {
-        if (blur_on) {
-            DWM_BLURBEHIND off{};
-            off.dwFlags = DWM_BB_ENABLE;
-            off.fEnable = FALSE;
-            DwmEnableBlurBehindWindow(hwnd, &off);
-            blur_on = false;
-        }
-        return;
-    }
-
-    auto build = [](const ImVec2& pos, const ImVec2& size, RECT& out) {
-        out.left = (LONG)pos.x;
-        out.top = (LONG)pos.y;
-        out.right = (LONG)(pos.x + size.x);
-        out.bottom = (LONG)(pos.y + size.y);
-    };
-
-    if (visible[0]) build(g_interface.menu_pos, g_interface.menu_size, rects[0]);
-    if (visible[1]) build(g_interface.panel_pos, g_interface.panel_size, rects[1]);
-
-    if (blur_on && memcmp(last, rects, sizeof(rects)) == 0) return;
-
-    HRGN region = CreateRectRgn(0, 0, 0, 0);
-    for (int i = 0; i < 2; i++) {
-        if (!visible[i]) continue;
-        const int radius = (i == 0) ? 32 : 20;
-        HRGN part = CreateRoundRectRgn(rects[i].left, rects[i].top, rects[i].right, rects[i].bottom,
-                                       radius, radius);
-        if (part) {
-            CombineRgn(region, region, part, RGN_OR);
-            DeleteObject(part);
-        }
-    }
-
-    DWM_BLURBEHIND blur{};
-    blur.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION;
-    blur.fEnable = TRUE;
-    blur.hRgnBlur = region;
-    if (SUCCEEDED(DwmEnableBlurBehindWindow(hwnd, &blur))) {
-        blur_on = true;
-        memcpy(last, rects, sizeof(rects));
-    }
-    DeleteObject(region);
+    return CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        kOverlayClass, L"", WS_POPUP,
+        0, 0, 1, 1, nullptr, nullptr, instance, nullptr);
 }
 
 } // namespace
@@ -326,7 +249,8 @@ auto overlay_class::begin_scene() -> void {
 auto overlay_class::end_scene() -> void {
     if (!m_render_target_view) return;
 
-    const float clear[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    // Pure black is the window's color key, so it renders fully transparent.
+    const float clear[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
     m_device_context->OMSetRenderTargets(1, &m_render_target_view, nullptr);
     m_device_context->ClearRenderTargetView(m_render_target_view, clear);
 
@@ -345,9 +269,9 @@ auto overlay_class::initialize() -> bool {
         return false;
     }
 
-    m_hwnd = overlay_find_osk_window();
+    m_hwnd = overlay_create_window();
     if (!m_hwnd) {
-        logging::print("[overlay] osk window not found");
+        logging::print("[overlay] window creation failed (err %lu)", GetLastError());
         return false;
     }
 
@@ -356,26 +280,14 @@ auto overlay_class::initialize() -> bool {
     m_width = rect.right - rect.left;
     m_height = rect.bottom - rect.top;
 
-    ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
     overlay_remove_from_taskbar(m_hwnd);
-
-    SetWindowLongA(m_hwnd, GWL_STYLE, WS_POPUP);
-    SetWindowLongA(m_hwnd, GWL_EXSTYLE,
-                   WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-    SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, m_width, m_height,
-                 SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE);
-
-    MARGINS margins{ -1 };
-    DwmExtendFrameIntoClientArea(m_hwnd, &margins);
-    SetLayeredWindowAttributes(m_hwnd, RGB(0, 0, 0), 255, LWA_ALPHA);
-    overlay_hide_osk_contents(m_hwnd);
-    UpdateWindow(m_hwnd);
+    SetLayeredWindowAttributes(m_hwnd, RGB(0, 0, 0), 0, LWA_COLORKEY);
 
     DXGI_SWAP_CHAIN_DESC sd{};
     sd.BufferCount = 2;
     sd.BufferDesc.Width = m_width;
     sd.BufferDesc.Height = m_height;
-    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     sd.BufferDesc.RefreshRate.Numerator = 0;
     sd.BufferDesc.RefreshRate.Denominator = 1;
     sd.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
@@ -447,8 +359,8 @@ auto overlay_class::initialize() -> bool {
     ImGui_ImplWin32_Init(m_hwnd);
     ImGui_ImplDX11_Init(m_device, m_device_context);
 
-    const bool contents_watch = window_contents::start(m_hwnd);
-    logging::print("[overlay] contents watch: active=%d", contents_watch ? 1 : 0);
+    ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
+    UpdateWindow(m_hwnd);
 
     m_running = true;
     logging::print("[overlay] initialized (resolution: %dx%d)", m_width, m_height);
@@ -487,7 +399,6 @@ auto overlay_class::render() -> void {
     g_interface.draw_debug();
     g_interface.draw(m_menu_open);
 
-    overlay_update_menu_blur(m_hwnd);
     timing.mark(1);
 
     const unsigned work = runtime_workload::requirements({
@@ -506,27 +417,8 @@ auto overlay_class::render() -> void {
 }
 
 auto overlay_class::shutdown() -> void {
-    window_contents::stop();
     gui_input::shutdown();
     m_running = false;
-
-    if (m_hwnd && IsWindow(m_hwnd)) {
-        PostMessage(m_hwnd, WM_CLOSE, 0, 0);
-        Sleep(500);
-
-        if (IsWindow(m_hwnd)) {
-            DWORD osk_pid = 0;
-            GetWindowThreadProcessId(m_hwnd, &osk_pid);
-            if (osk_pid) {
-                HANDLE osk = OpenProcess(PROCESS_TERMINATE, FALSE, osk_pid);
-                if (osk) {
-                    TerminateProcess(osk, 0);
-                    WaitForSingleObject(osk, 3000);
-                    CloseHandle(osk);
-                }
-            }
-        }
-    }
 
     if (ImGui::GetCurrentContext()) {
         ImGui_ImplDX11_Shutdown();
@@ -540,5 +432,6 @@ auto overlay_class::shutdown() -> void {
     if (m_device) { m_device->Release(); m_device = nullptr; }
 
     if (m_hwnd) { DestroyWindow(m_hwnd); m_hwnd = nullptr; }
+    UnregisterClassW(kOverlayClass, GetModuleHandleW(nullptr));
     PostQuitMessage(0);
 }

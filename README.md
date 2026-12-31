@@ -122,9 +122,11 @@ mode on behalf of the app.
 - **Runtime (`core/`):** resolves CR3 / image base through the channel, reads the
   SDK offsets to walk `GWorld` / `GObjects` / `GNames`, refreshes an entity
   cache, and runs the feature workers (ESP, aimbot, triggerbot, radar, world).
-- **Overlay (`core/overlay/`):** a layered, topmost, click-through DX11 window
-  hosted on an OSK window, rendering ImGui on top of the game without touching
-  the game process. Input is captured with Raw Input while the menu is open.
+- **Overlay (`core/overlay/`):** its own layered, topmost, click-through DX11
+  window (black color-key transparency), rendering ImGui on top of the game
+  without touching the game process. Input is captured with Raw Input while the
+  menu is open. It no longer launches `osk.exe`, so no On-Screen Keyboard window
+  is opened and no white window can be left behind if the app is killed.
 
 ### 3. Offsets (`updated_offsets/`, `core/sdk/offsets.hpp`)
 
@@ -366,7 +368,7 @@ the drivers first.
 | Service load fails with `STATUS_INVALID_IMAGE_HASH` | Expected with test signing off — the loader falls back to kdmapper automatically. With test signing on, make sure the test cert is trusted in LocalMachine Root / TrustedPublisher and the `.sys` is signed with it. |
 | Console stuck at `waiting for target process...` | Start Fortnite; the app watches for `FortniteClient-Win64-Shipping.exe` and retries every 15 s. |
 | `driver status unavailable` in the log | Normal after the first successful connection — the `SOFTWARE\DexzCHECK` key is cleaned up on success. |
-| Menu doesn't open | Press **Insert**; make sure the overlay initialized (log line for the OSK/game window). |
+| Menu doesn't open | Press **Insert**; make sure the overlay initialized (`[overlay] initialized` in the log and a `CamraOverlayWindow` window). |
 | Crash / app exits right away | Check `logs\run-*.log` next to the exe (or in `%LOCALAPPDATA%\camra\logs`). A fatal error dialog also shows the exception code. |
 | Game update broke ESP/aimbot | Offsets are stale — see [Updating offsets](#updating-offsets-after-a-fortnite-patch). |
 
