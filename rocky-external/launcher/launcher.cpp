@@ -38,11 +38,6 @@ void stop() {
 bool run(bool preview, const void* hooks) {
     (void)hooks;
 
-    MessageBoxW(nullptr,
-        L"Launcher gate: this build ships without the credential UI.\n\n"
-        L"Press OK to continue straight to the console and the overlay.",
-        L"camra", MB_OK | MB_ICONINFORMATION);
-
     if (preview) return false;
 
     runtime_auth::start();

@@ -476,9 +476,6 @@ auto overlay_class::render() -> void {
     });
     runtime_workload::publish(work);
 
-    if (!g_features.visuals_enabled && (work & runtime_workload::camera))
-        sdk::g_engine.update_camera();
-
     g_features.run();
     aimbot::g_aimbot.draw_fov();
     triggerbot::g_triggerbot.run();

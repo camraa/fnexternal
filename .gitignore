@@ -1,6 +1,10 @@
 # Build outputs
 dist/
-build/
+build/obj/
+build/driver/obj/
+build/driver/bin/
+build/logs/
+build/symbols/
 *.obj
 *.pdb
 *.ilk
@@ -11,7 +15,7 @@ build/
 *.log
 *.tlog
 *.lastbuildstate
-*. unsuccessfulbuild
+*.unsuccessfulbuild
 
 # VS / IDE
 .vs/
@@ -25,9 +29,6 @@ Solution.VC.db
 fileList.bin
 DocumentLayout.json
 *.vsidx
-
-# Generated driver embed (rebuilt from camra.sys via embed_driver.ps1)
-rocky-external/vendor/rose/camra_driver.hpp
 
 # Local runtime artifacts
 logs/

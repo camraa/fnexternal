@@ -37,36 +37,47 @@ public:
     static inline uintptr_t resolved_image_base{ 0 };
     static inline uint64_t retry_after_ms{ 0 };
 
-    static constexpr uint32_t kBlocksOff = offsets::name_pool_blocks;
+    static constexpr uint32_t kBlocksOff = 0x10;   // GNames block offset (chunk_off)
     static constexpr uint32_t kMaxLength = 1024;
+    static constexpr uint32_t kNameIndexKey = 0xA3D73374u;
+    static constexpr uint16_t kNameHeaderMask = 0x805Fu;  // (mask & 0x3FF) == 0x5F
 
+    // 44.10 FName key step: key * 0x2164 + 0x15AB9D, then ^ (>> 13)
+    static uint32_t name_key_step(uint32_t key) {
+        uint32_t mixed = key * 0x2164u + 0x15AB9Du;
+        return mixed ^ (mixed >> 13);
+    }
+
+    // NameIndex(enc) = Value(enc - 1, NameIndexKey) + 1.
+    // Value applies name_key_step; iteration count to be verified live against a known name.
     static uint32_t decrypt_index(uint32_t enc) {
         if (!enc) return 0;
-        uint32_t s = _byteswap_ulong(enc - 1u);
-        if (s == 0x6903C7EBu) return 0x96FC3814u;
-        return s - 0x6903C7EBu;
+        uint32_t v = kNameIndexKey;
+        for (uint32_t i = 0; i < enc - 1u; i++) v = name_key_step(v);
+        return v + 1u;
     }
 
     static int32_t decrypt_number(uint32_t enc) {
         if (!enc) return -1;
-        uint32_t m = enc - 1u;
-        if (m == 0xA5F795C0u) return 1063913561;
-        return (int32_t)(_byteswap_ulong(m) + 0x3F6A085Au);
+        uint32_t v = kNameIndexKey;
+        for (uint32_t i = 0; i < enc - 1u; i++) v = name_key_step(v);
+        return (int32_t)v;
     }
 
-    static uint32_t step(uint32_t s) {
-        uint32_t t = 8013u * s + 4695698u;
-        return t ^ (8u * s) ^ (t >> 11);
-    }
-
+    // Per-byte string decrypt: (c - prev) ^ 0x4A, nibble swap, ^ key byte, * 0x7F.
+    // Verify the exact byte order live against a known name.
     static void stream_decrypt(uint8_t* buf, size_t count, uint32_t key) {
         uint32_t state = key;
-        uint8_t hash = (uint8_t)(0xFFFFFFB9u * key);
+        uint8_t prev = 0;
         for (size_t i = 0; i < count; i++) {
             uint8_t c = buf[i];
-            buf[i] = (uint8_t)((hash ^ c) + state + 1u);
-            hash = c;
-            state = step(state);
+            uint8_t dec = (uint8_t)((c - prev) ^ 0x4Au);
+            dec = (uint8_t)(((dec >> 4) | (dec << 4)) & 0xFFu);  // nibble swap
+            dec = (uint8_t)(dec ^ (uint8_t)state);
+            dec = (uint8_t)(dec * 0x7Fu);
+            buf[i] = dec;
+            prev = c;
+            state = name_key_step(state);
         }
     }
 
@@ -75,17 +86,18 @@ public:
         uintptr_t pool = candidate_pool ? candidate_pool : pool_rva.load();
         if (!pool) return {};
 
-        uintptr_t block = g_driver->read<uintptr_t>(base + pool + 0x10 + 8ull * (index >> 16));
+        uintptr_t block = g_driver->read<uintptr_t>(base + pool + kBlocksOff + 8ull * (index >> 16));
         if (!block || g_driver->last_status != 0) return {};
 
         uintptr_t entry = block + 2ull * (index & 0xFFFFu);
         uint16_t header = g_driver->read<uint16_t>(entry);
         if (g_driver->last_status != 0) return {};
 
-        uint32_t field = ((uint32_t)header >> 1) & 0x3FFu;
-        if (field == 0x30C) {
-            uint32_t enc_index = g_driver->read<uint32_t>(entry + 6);
-            uint32_t enc_number = g_driver->read<uint32_t>(entry + 2);
+        uint32_t length = (uint32_t)(header & 0x3FFu) ^ (uint32_t)(kNameHeaderMask & 0x3FFu);
+        if (length == 0) {
+            // Numbered entry: base name id at +2, encoded number at +6
+            uint32_t enc_index = g_driver->read<uint32_t>(entry + 2);
+            uint32_t enc_number = g_driver->read<uint32_t>(entry + 6);
             uint32_t base_index = decrypt_index(enc_index);
             int32_t number = decrypt_number(enc_number);
             if (!base_index) return {};
@@ -93,17 +105,15 @@ public:
             if (stem.empty()) return {};
             return stem + "_" + std::to_string(number);
         }
+        if (length > kMaxLength) return {};
 
-        uint32_t length = field ^ 0x30C;
-        if (!length || length > kMaxLength) return {};
-
-        bool wide = (header & 1u) != 0;
+        bool wide = (header >> 15) & 1u;
         size_t bytes = wide ? 2ull * length : length;
         std::vector<uint8_t> buf(bytes);
         g_driver->read_memory(entry + 2, buf.data(), bytes);
         if (g_driver->last_status != 0) return {};
 
-        stream_decrypt(buf.data(), bytes, step(length));
+        stream_decrypt(buf.data(), bytes, name_key_step(length));
 
         std::string out;
         out.reserve(length);

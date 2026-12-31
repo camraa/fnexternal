@@ -69,9 +69,15 @@ struct gadget_info {
 };
 
 struct smodule_info {
+    ULONG_PTR Section;
+    ULONG_PTR MappedBase;
     ULONG_PTR ImageBase;
     ULONG ImageSize;
-    ULONG OffsetToFileName;
+    ULONG Flags;
+    USHORT LoadOrderIndex;
+    USHORT InitOrderIndex;
+    USHORT LoadCount;
+    USHORT OffsetToFileName;
     char FullPathName[256];
 };
 

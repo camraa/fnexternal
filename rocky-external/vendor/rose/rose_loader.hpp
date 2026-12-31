@@ -11,12 +11,16 @@
 #ifdef KDLIBMODE
 
 #include "loader_offsets.hpp"
+#include "pdb_offsets.hpp"
 #include "api/driver_um_lib.hpp"
 #include "../driver/legacy.hpp"
 #include "../kdmapper/include/intel_driver.hpp"
+#include "../kdmapper/include/kdmapper.hpp"
 #include "../kdmapper/include/service.hpp"
 #include "../kdmapper/include/trace_cleaner.hpp"
 #include "camra_driver.hpp"
+#include "camra_driver_kd.hpp"
+#include "camra_test_cert.hpp"
 #include "utils.hpp"
 
 #include <Windows.h>
@@ -39,7 +43,31 @@ namespace detail {
     inline uint32_t     g_session_token = 0;
     inline channel_state g_channel{};
     inline bool        g_service_loaded = false;
+    inline uint64_t    g_driver_status = 0;
+    inline bool        g_driver_status_valid = false;
 }
+
+// Read the status word the driver published under SOFTWARE\DexzCHECK\xx right
+// after DriverEntry. legacy::init() overwrites xx with the pid, so this has to
+// be sampled before the channel handshake.
+inline void read_driver_status() {
+    detail::g_driver_status = 0;
+    detail::g_driver_status_valid = false;
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\DexzCHECK", 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return;
+    uint64_t value = 0;
+    DWORD size = sizeof(value), type = 0;
+    const LSTATUS st = RegQueryValueExW(key, L"xx", nullptr, &type, (BYTE*)&value, &size);
+    RegCloseKey(key);
+    if (st == ERROR_SUCCESS && type == REG_QWORD && size == sizeof(value)) {
+        detail::g_driver_status = value;
+        detail::g_driver_status_valid = true;
+    }
+}
+
+inline uint64_t driver_status() { return detail::g_driver_status; }
+inline bool driver_status_valid() { return detail::g_driver_status_valid; }
 
 // ---------------------------------------------------------------------------
 // Masquerade identity: a per-boot random name shaped like a real Windows
@@ -131,6 +159,69 @@ inline bool DeployDriverImage(std::wstring& out_path) {
 }
 
 // ---------------------------------------------------------------------------
+// Probe the PEAUTH dispatch once driver_main() has armed it.
+inline bool probe_peauth() {
+    // Give the driver a moment to install its hooks
+    Sleep(300);
+
+    // Sample the driver's own diagnostic word before legacy::init() reuses xx.
+    read_driver_status();
+
+    detail::g_channel = {};
+    if (legacy::init()) {
+        if (legacy::ping()) {
+            detail::g_channel.probed = true;
+            detail::g_channel.status = 0;
+            detail::g_channel.ok = true;
+            Log(L"[+] PEAUTH channel answered\n");
+        } else {
+            detail::g_channel.probed = true;
+            detail::g_channel.status = 0xFFFFFFFF;
+            detail::g_channel.ok = false;
+            Log(L"[-] PEAUTH channel silent\n");
+        }
+    } else {
+        Log(L"[-] PEAUTH init failed\n");
+    }
+    return true; // even a silent PEAUTH is a load success - diagnose via logs
+}
+
+// ---------------------------------------------------------------------------
+// DSE-on path: map the DriversMaain-entry image through kdmapper using the
+// embedded vulnerable Intel driver, then unload it and leave no service.
+inline bool load_via_kdmapper() {
+    Log(L"[*] mapping driver via kdmapper (vulnerable driver)...\n");
+
+    const NTSTATUS ls = intel_driver::Load();
+    if (!NT_SUCCESS(ls)) {
+        Log(L"[-] intel_driver::Load failed: 0x" << std::hex << ls << std::dec << L"\n");
+        return false;
+    }
+
+    NTSTATUS entry_status = STATUS_UNSUCCESSFUL;
+    const ULONG64 base = kdmapper::MapDriver(
+        const_cast<BYTE*>(rose_kd::driver_bytes),
+        0, 0,
+        false,              // keep image mapped (driver lives there)
+        false,              // keep headers; driver erases its own header in entry
+        kdmapper::AllocationMode::AllocatePool,
+        true,               // pass allocation base as DriversMaain arg1
+        nullptr,
+        &entry_status);
+
+    if (!base) {
+        Log(L"[-] kdmapper::MapDriver failed\n");
+        intel_driver::Unload();
+        return false;
+    }
+    Log(L"[+] driver mapped at 0x" << std::hex << base
+        << L" entry status 0x" << entry_status << std::dec << L"\n");
+
+    intel_driver::Unload();
+    return probe_peauth();
+}
+
+// ---------------------------------------------------------------------------
 inline bool load_driver() {
     detail::g_loader_offsets = {};
     detail::g_service_name.clear();
@@ -152,30 +243,48 @@ inline bool load_driver() {
         return false;
     }
 
-    detail::g_service_name = MakeServiceName();
-
-    std::wstring driver_path;
-    if (!DeployDriverImage(driver_path)) {
-        Log(L"[-] failed to deploy driver image\n");
-        trace_cleaner::RestartEtwSession();
-        return false;
+    bool force_kdmapper = false;
+    {
+        wchar_t mode[32]{};
+        const DWORD n = GetEnvironmentVariableW(L"CAMRA_LOADER", mode, 32);
+        if (n > 0 && n < 32 && _wcsicmp(mode, L"kdmapper") == 0)
+            force_kdmapper = true;
     }
-    detail::g_driver_path = driver_path;
 
-    const NTSTATUS st = service::RegisterAndStart(driver_path, detail::g_service_name);
-    if (!NT_SUCCESS(st)) {
-        Log(L"[-] RegisterAndStart failed: 0x" << std::hex << st << std::dec << L"\n");
-        if (st == STATUS_IMAGE_CERT_REVOKED) {
-            Log(L"[-] driver signature rejected - enable test signing:\n");
-            Log(L"    bcdedit /set testsigning on  (then reboot)\n");
+    bool service_ok = false;
+    if (!force_kdmapper) {
+        detail::g_service_name = MakeServiceName();
+
+        std::wstring driver_path;
+        if (!DeployDriverImage(driver_path)) {
+            Log(L"[-] failed to deploy driver image\n");
+            trace_cleaner::RestartEtwSession();
+            return false;
         }
-        DeleteFileW(driver_path.c_str());
-        trace_cleaner::RestartEtwSession();
-        return false;
-    }
-    detail::g_service_loaded = true;
+        detail::g_driver_path = driver_path;
 
-    Log(L"[+] driver service started: " << detail::g_service_name << L"\n");
+        const NTSTATUS st = service::RegisterAndStart(driver_path, detail::g_service_name);
+        if (NT_SUCCESS(st)) {
+            service_ok = true;
+            detail::g_service_loaded = true;
+            Log(L"[+] driver service started: " << detail::g_service_name << L"\n");
+        } else {
+            Log(L"[-] RegisterAndStart failed: 0x" << std::hex << st << std::dec << L"\n");
+            if (st == STATUS_INVALID_IMAGE_HASH || st == STATUS_IMAGE_CERT_REVOKED) {
+                Log(L"[*] code integrity rejected service image - falling back to kdmapper\n");
+            }
+            DeleteFileW(driver_path.c_str());
+            detail::g_driver_path.clear();
+        }
+    }
+
+    if (!service_ok) {
+        if (!load_via_kdmapper()) {
+            trace_cleaner::RestartEtwSession();
+            return false;
+        }
+        return true;
+    }
 
     // The driver's DriversMaain ran inside NtLoadDriver. There is no offset
     // block to read back (no kernel read primitive yet - that IS what this
@@ -185,30 +294,7 @@ inline bool load_driver() {
     // handshake does automatically on the first magic match.
     detail::g_session_token = 0;
 
-    // Give the driver a moment to install its hooks
-    Sleep(300);
-
-    // Channel probe: the PEAUTH slot is armed by driver_main() at entry.
-    // legacy::ping() sends MAINBASE on our own pid through the hijacked
-    // IRP_MJ_FLUSH_BUFFERS dispatch.
-    detail::g_channel = {};
-    if (legacy::init()) {
-        if (legacy::ping()) {
-            detail::g_channel.probed = true;
-            detail::g_channel.status = 0;
-            detail::g_channel.ok = true;
-            Log(L"[+] PEAUTH channel answered\n");
-        } else {
-            detail::g_channel.probed = true;
-            detail::g_channel.status = 0xFFFFFFFF;
-            detail::g_channel.ok = false;
-            Log(L"[-] PEAUTH channel silent\n");
-        }
-    } else {
-        Log(L"[-] PEAUTH init failed\n");
-    }
-
-    return true; // even a silent PEAUTH is a load success - diagnose via logs
+    return probe_peauth();
 }
 
 // ---------------------------------------------------------------------------

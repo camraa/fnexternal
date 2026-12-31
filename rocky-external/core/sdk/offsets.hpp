@@ -14,10 +14,10 @@
 namespace offsets {
 
 // ---- image globals (dump) ----
-constexpr uintptr_t GNames      = 0x1C6013C0;
-constexpr uintptr_t GWorld      = 0x1C753820;
+constexpr uintptr_t GNames      = 0x1C603B00;
+constexpr uintptr_t GWorld      = 0x1C753820;   // stale direct rva; 44.10 uses cipher at gworld_rva
 constexpr uintptr_t GEngine     = 0x1C755308;
-constexpr uintptr_t GObjects    = 0x1C6DEE28;
+constexpr uintptr_t GObjects    = 0x1C6DEE28;   // stale direct rva; 44.10 uses cipher at 0x1BD5C098
 constexpr uintptr_t GObjectsSize = 0x1C6DEE28;  // same block, size field unlisted in this dump
 constexpr uintptr_t RarityStruct = 0x19C10580;  // prev dump; unlisted here
 
@@ -59,14 +59,15 @@ constexpr uintptr_t ai_system              = 0x1E0;   // AISystem
 constexpr uintptr_t avoidance_manager      = 0x1E8;   // AvoidanceManager
 
 // ---- ULevel (dump: ClassSize 0x348) ----
-// Actors TArray at 0x40, ActorCluster at 0x98. The actor-store hierarchy
-// changed: ActorCluster is the container, Actors the legacy array.
+// ActorCluster at 0x98 (ULevel). ActorCluster holds a ULevelActorContainer;
+// Actors TArray is at container+0x28, count at +0x30. The old legacy 0x40/0x48
+// slot moved on this build.
 constexpr uintptr_t level_owning_world    = 0x78;    // OwningWorld
 constexpr uintptr_t level_world_settings  = 0x2C0;   // WorldSettings
 constexpr uintptr_t level_script_actor    = 0xA8;    // LevelScriptActor
 constexpr uintptr_t actor_cluster         = 0x98;    // ActorCluster
-constexpr uintptr_t level_actor_array     = 0x40;    // Actors (legacy)
-constexpr uintptr_t level_actor_count     = 0x48;    // Actors count (+0x8)
+constexpr uintptr_t level_actor_array     = 0x28;    // ULevelActorContainer::Actors data
+constexpr uintptr_t level_actor_count     = 0x30;    // ULevelActorContainer::Actors count
 
 // ---- camera ----
 constexpr uintptr_t camera_location  = 0x168;
@@ -238,8 +239,8 @@ inline uint64_t  last_enc = 0, last_v = 0, last_ptr = 0;
 inline uintptr_t last_direct = 0;
 inline int       last_mode = -1;
 
-inline uint32_t gworld_rva = gnames_dump_rva;
-inline uint32_t gworld_dump_rva = gnames_dump_rva;
+inline uint32_t gworld_rva = 0x1BDD0240u;   // 44.10 GWorld cipher RVA
+inline uint32_t gworld_dump_rva = 0x1BDD0240u;
 inline int      gworld_source = -1;
 
 constexpr uint32_t gworld_chunks_tried = 0;
@@ -256,11 +257,11 @@ struct gworld_sample_t { uint32_t rva; uint64_t enc, dec, vt; };
 inline gworld_sample_t gworld_samples[4]{};
 inline int gworld_sample_n = 0;
 
-// The GWorld decode chain is build-specific; this dump lists GWorld as a
-// plain global at 0x1C753820 with no encoding indicated. Decode stays
-// identity: read the pointer directly.
+// The GWorld decode chain is build-specific; 44.10 rotates GWorld through a
+// cipher: cipher * 0xA1EAD673B74B067F + 0xA336886803746E49. Read the cipher
+// at gworld_rva from the image base, then decode.
 inline uint64_t decode_world(uint64_t enc) {
-    return enc;
+    return enc * 0xA1EAD673B74B067Full + 0xA336886803746E49ull;
 }
 
 inline bool plausible_world_ptr(uint64_t w) {

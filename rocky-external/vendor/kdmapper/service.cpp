@@ -105,7 +105,10 @@ NTSTATUS RegisterAndStart(const std::wstring& driver_path, const std::wstring& s
     NTSTATUS ntStatus = nt::NtLoadDriver(&serviceStr);
     kdmLog(L"[+] NtLoadDriver Status 0x" << std::hex << ntStatus << std::dec);
 
-    if (ntStatus == STATUS_IMAGE_CERT_REVOKED) {
+    if (ntStatus == STATUS_INVALID_IMAGE_HASH) {
+        kdmLog(L"[-] Image signature rejected by code integrity (0xC0000428)");
+        kdmLog(L"[-] Enable test signing (bcdedit /set testsigning on + reboot) and embed-sign camra.sys");
+    } else if (ntStatus == STATUS_IMAGE_CERT_REVOKED) {
         kdmLog(L"[-] The vulnerable driver list is enabled and has detected our driver");
         kdmLog(L"[-] Please disable it in: HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Config");
         kdmLog(L"[-] Set VulnerableDriverBlocklistEnable to 0");

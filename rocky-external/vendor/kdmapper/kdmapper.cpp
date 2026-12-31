@@ -150,16 +150,18 @@ ULONG64 MapDriver(BYTE* data, ULONG64 param1, ULONG64 param2, bool free,
             break;
         }
 
-        NTSTATUS status = STATUS_SUCCESS;
-        if (!intel_driver::CallKernelFunction(&status, address_of_entry_point,
-                PassAllocationAddressAsFirstParam ? realBase : param1, param2)) {
-            kdmLog(L"[-] Failed to call driver entry");
+        NTSTATUS call_transport = STATUS_UNSUCCESSFUL;
+        const NTSTATUS entry_ret = intel_driver::CallKernelFunction<NTSTATUS>(&call_transport,
+                address_of_entry_point,
+                PassAllocationAddressAsFirstParam ? realBase : param1, param2);
+        if (call_transport != STATUS_SUCCESS) {
+            kdmLog(L"[-] Failed to call driver entry (transport 0x" << std::hex << call_transport << std::dec << L")");
             kernel_image_base = realBase;
             break;
         }
 
-        if (exitCode) *exitCode = status;
-        kdmLog(L"[+] DriverEntry returned 0x" << std::hex << status << std::dec);
+        if (exitCode) *exitCode = entry_ret;
+        kdmLog(L"[+] DriverEntry returned 0x" << std::hex << entry_ret << std::dec);
 
         if (free) {
             if (mode == AllocationMode::AllocateIndependentPages)

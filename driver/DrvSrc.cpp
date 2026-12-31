@@ -52,14 +52,46 @@ static ULONG64 g_peauth_installed = 0;
 static ULONG64 g_peauth_detail = 0;
 static ULONG64 g_peauth_base = 0;
 
+// Load the rendezvous (pid + shared-block VA) usermode published in the
+// registry. For the service load path the registry may still hold values from
+// a previous run at DriverEntry time, so this must be re-read lazily after
+// the usermode init() writes the fresh ones.
+static void load_shared_from_registry() {
+    __try {
+        wchar_t regPath[64]{}, kx[8]{}, kxx[8]{};
+        UNICODE_STRING uRegPath, uKx, uKxx;
+        Str::Make(&uRegPath, Str::EncRegPath, 36, regPath);
+        Str::Make(&uKx, Str::EncXxx, 3, kx);
+        Str::Make(&uKxx, Str::EncXx, 2, kxx);
+        LONG64 buf = Utils::Registry::ReadRegistry<LONG64>(uRegPath, uKx);
+        if (buf) SharedBuffer = (PVOID)(ULONG_PTR)buf;
+        LONG64 pidv = Utils::Registry::ReadRegistry<LONG64>(uRegPath, uKxx);
+        if (pidv) SharedPid = (UINT)pidv;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { }
+}
+
 NTSTATUS HookControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     PEPROCESS process = nullptr;
     REQUEST_DATA data{};
     SIZE_T outSize = 0;
     bool handled = false;
 
+    if (!SharedPid || !SharedBuffer)
+        load_shared_from_registry();
+
     __try {
-        if (SharedPid && NT_SUCCESS(PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)SharedPid, &process)) && process && SharedBuffer) {
+        if (SharedPid) {
+            NTSTATUS lst = PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)SharedPid, &process);
+            if (!NT_SUCCESS(lst) || !process) {
+                // Stale rendezvous (e.g. left over from a previous run): reload.
+                if (process) { ObDereferenceObject(process); process = nullptr; }
+                SharedPid = 0;
+                SharedBuffer = nullptr;
+                load_shared_from_registry();
+                lst = SharedPid ? PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)SharedPid, &process) : lst;
+            }
+        }
+        if (SharedPid && process && SharedBuffer) {
             NTSTATUS st = MmCopyVirtualMemory(process, SharedBuffer, PsGetCurrentProcess(),
                                               &data, sizeof(REQUEST_DATA), KernelMode, &outSize);
             if (NT_SUCCESS(st) && outSize == sizeof(REQUEST_DATA) &&
@@ -118,20 +150,6 @@ NTSTATUS HookControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
 
         __try { IofCompleteRequest(Irp, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { }
         return STATUS_SUCCESS;
-    }
-
-    if (!SharedPid || !SharedBuffer) {
-        __try {
-            wchar_t regPath[64]{}, kx[8]{}, kxx[8]{};
-            UNICODE_STRING uRegPath, uKx, uKxx;
-            Str::Make(&uRegPath, Str::EncRegPath, 36, regPath);
-            Str::Make(&uKx, Str::EncXxx, 3, kx);
-            Str::Make(&uKxx, Str::EncXx, 2, kxx);
-            LONG64 buf = Utils::Registry::ReadRegistry<LONG64>(uRegPath, uKx);
-            if (buf) SharedBuffer = (PVOID)(ULONG_PTR)buf;
-            LONG64 pidv = Utils::Registry::ReadRegistry<LONG64>(uRegPath, uKxx);
-            if (pidv) SharedPid = (UINT)pidv;
-        } __except (EXCEPTION_EXECUTE_HANDLER) { }
     }
 
     if (OriginalPtr) {
@@ -228,18 +246,6 @@ static void driver_main() {
     __try { g_peauth_installed = (ULONG64)(ULONG_PTR)*(volatile PVOID*)slot; }
     __except (EXCEPTION_EXECUTE_HANDLER) { g_peauth_installed = 0; }
 
-    __try {
-        wchar_t regPath[64]{}, kx[8]{}, kxx[8]{};
-        UNICODE_STRING uRegPath, uKx, uKxx;
-        Str::Make(&uRegPath, Str::EncRegPath, 36, regPath);
-        Str::Make(&uKx, Str::EncXxx, 3, kx);
-        Str::Make(&uKxx, Str::EncXx, 2, kxx);
-        LONG64 buf = Utils::Registry::ReadRegistry<LONG64>(uRegPath, uKx);
-        if (buf) SharedBuffer = (PVOID)(ULONG_PTR)buf;
-        LONG64 pidv = Utils::Registry::ReadRegistry<LONG64>(uRegPath, uKxx);
-        if (pidv) SharedPid = (UINT)pidv;
-    } __except (EXCEPTION_EXECUTE_HANDLER) { }
-
     ObDereferenceObject(DriverObject);
 }
 
@@ -302,6 +308,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
 // PsLoadedModuleList entry, so erasing the header is safe here.
 // ---------------------------------------------------------------------------
 NTSTATUS DriversMaain(PVOID lpBaseAddress, ULONG64 loaderOffsetBlock) {
+    load_shared_from_registry(); // kdmapper path: rendezvous is written before map
     driver_main();
 
     __try {

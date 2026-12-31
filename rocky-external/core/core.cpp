@@ -3,6 +3,10 @@
 #include "runtime_workload.hpp"
 #include "frame_pacer.hpp"
 
+#include "../cache/cache.hpp"
+#include "../sdk/sdk.hpp"
+#include "../features/esp/esp_frame.hpp"
+
 #include "../vendor/driver/driver.hpp"
 #include "../vendor/rose/rose_loader.hpp"
 #include "../vendor/driver/legacy.hpp"
@@ -73,15 +77,22 @@ void core_class::start() {
         // PEAUTH skips the syscall hook; it does not skip the load. The driver is
         // always mapped -- there is no path where it is not.
         if (!rose_loader::load_driver()) {
-            logging::print("driver load failed");
-            logging::print("  common causes: AV blocked msdl.microsoft.com, AV quarantined");
-            logging::print("  iqvw64e.sys, not running as admin, or another instance loaded");
-            std::cin.get();
-            return;
+            logging::print("driver load failed — service load and kdmapper fallback both failed");
+            logging::print("  check DSE/test-signing state, EAC driver state, and loader console output");
+            logging::print("  trying PEAUTH legacy channel...");
         }
 
         rose::set_chosen_syscall(rose_loader::chosen_syscall());
         rose::set_session_token(rose_loader::session_token());
+
+        if (rose_loader::driver_status_valid()) {
+            const uint64_t ds = rose_loader::driver_status();
+            logging::print("[channel] driver status=0x%llX (bit0=peauth found, bit1=orig, bit2=dispatch swapped, "
+                           "bit3=hidden hook, bit4=all failed, bit5=unhooked, bit6=cave trampoline, bit7=service)",
+                           (unsigned long long)ds);
+        } else {
+            logging::print("[channel] driver status unavailable");
+        }
 
         const rose_loader::channel_state ch = rose_loader::channel();
         if (ch.probed) {
@@ -302,6 +313,19 @@ void cache_loop() {
                 std::this_thread::sleep_for(25ms);
                 continue;
             }
+
+            // Cache thread owns the per-frame sample: begin, camera, cache, seal.
+            // The render path must not call update_camera() or begin()/seal().
+            esp_frame::g_frame.begin();
+
+            sdk::g_engine.update_camera();
+
+            entity_cache.update_cache();
+            entity_cache.refresh_live();
+            entity_cache.update_spectators();
+
+            esp_frame::g_frame.seal();
+
             std::this_thread::sleep_for(8ms);
         }
     } catch (const std::exception& e) {
