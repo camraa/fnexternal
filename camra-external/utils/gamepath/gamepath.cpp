@@ -114,30 +114,66 @@ bool scan_epic_manifests(std::filesystem::path& out) {
 
 bool probe_drives(std::filesystem::path& out) {
     static const wchar_t* k_tails[] = {
-        L"\\Program Files\\Epic Games\\Fortnite",
-        L"\\Program Files (x86)\\Epic Games\\Fortnite",
-        L"\\Epic Games\\Fortnite",
-        L"\\Games\\Epic Games\\Fortnite",
-        L"\\Epic\\Fortnite",
-        L"\\Fortnite",
+        L"Program Files\\Epic Games\\Fortnite",
+        L"Program Files (x86)\\Epic Games\\Fortnite",
+        L"Epic Games\\Fortnite",
+        L"Games\\Epic Games\\Fortnite",
+        L"Epic\\Fortnite",
+        L"Fortnite",
     };
+
+    struct candidate {
+        std::filesystem::path root;
+        std::filesystem::file_time_type exe_time{};
+        std::filesystem::file_time_type root_time{};
+    };
+    std::vector<candidate> found;
+
     for (int letter = 'C'; letter <= 'Z'; ++letter) {
         wchar_t drive[4] = { (wchar_t)letter, L':', L'\\', 0 };
         const UINT type = GetDriveTypeW(drive);
         if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE) continue;
         for (const wchar_t* tail : k_tails) {
-            const std::filesystem::path cand = std::wstring(drive) + tail;
-            if (is_fortnite_root(cand)) { out = cand; return true; }
+            const std::filesystem::path cand = std::filesystem::path(drive) / tail;
+            if (!is_fortnite_root(cand)) continue;
+
+            std::error_code ec;
+            candidate c;
+            c.root = cand;
+            const auto exe = cand / "FortniteGame" / "Binaries" / "Win64" / "FortniteClient-Win64-Shipping.exe";
+            if (std::filesystem::exists(exe, ec) && !ec) c.exe_time = std::filesystem::last_write_time(exe, ec);
+            ec.clear();
+            c.root_time = std::filesystem::last_write_time(cand, ec);
+            found.push_back(std::move(c));
         }
     }
-    return false;
+    if (found.empty()) return false;
+
+    // A moved/copied install leaves the old folder behind. Prefer the copy
+    // with the newest game executable, then the newest install folder (the
+    // move/copy target), then a non-system drive over C:.
+    std::sort(found.begin(), found.end(), [](const candidate& a, const candidate& b) {
+        if (a.exe_time != b.exe_time) return a.exe_time > b.exe_time;
+        if (a.root_time != b.root_time) return a.root_time > b.root_time;
+        const bool a_c = a.root.wstring().size() >= 2 && (a.root.wstring()[0] == L'C' || a.root.wstring()[0] == L'c');
+        const bool b_c = b.root.wstring().size() >= 2 && (b.root.wstring()[0] == L'C' || b.root.wstring()[0] == L'c');
+        if (a_c != b_c) return !a_c;
+        return a.root.wstring() < b.root.wstring();
+    });
+    out = found.front().root;
+    return true;
 }
 
 } // namespace
 
 bool find_install_root(std::filesystem::path& out) {
-    // Full resolution order: manifest -> drive probe. The registry step was
-    // planned but never implemented; the comment records the intended order.
+    // Optional manual override, then Epic manifests, then a ranked drive scan.
+    wchar_t override_path[MAX_PATH]{};
+    const DWORD n = GetEnvironmentVariableW(L"CAMRA_FORTNITE_PATH", override_path, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+        std::filesystem::path cand(override_path);
+        if (is_fortnite_root(cand)) { out = cand; return true; }
+    }
     if (scan_epic_manifests(out)) return true;
     if (probe_drives(out)) return true;
     return false;
