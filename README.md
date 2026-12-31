@@ -108,7 +108,9 @@ mode on behalf of the app.
   writes the registry rendezvous, opens `\\.\PEAUTH`, and exposes typed
   transactions. On exit it unhooks/cleans up traces.
 - **Game discovery (`utils/gamepath/`):** finds the Fortnite install from Epic
-  `.item` manifests / default paths, then watches for
+  `.item` manifests or a ranked drive scan (newest game executable → newest
+  install folder → non-system drive, so a moved install on `F:` beats a stale
+  `C:` copy). Set `CAMRA_FORTNITE_PATH` to override. It then watches for
   `FortniteClient-Win64-Shipping.exe` (with window-owner retargeting for the
   shipping binary).
 - **Runtime (`core/`):** resolves CR3 / image base through the channel, reads the
