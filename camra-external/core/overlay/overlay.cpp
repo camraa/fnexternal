@@ -33,6 +33,11 @@ namespace {
 // Input sink, which ignores VK_INSERT so the toggle is polled here.
 constexpr int kMenuToggleKey = VK_INSERT;
 
+// Color key for the layered overlay. Avoid pure black so ordinary black UI
+// pixels (text shadows, ESP background fills, icons) stay visible instead of
+// turning into transparent holes.
+constexpr COLORREF kTransparentKey = RGB(1, 0, 1);
+
 constexpr wchar_t kOverlayClass[] = L"CamraOverlayWindow";
 
 LRESULT CALLBACK overlay_window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -62,13 +67,15 @@ void overlay_sync_placement(HWND hwnd, int x, int y, int w, int h) {
 }
 
 void overlay_sync_input_style(HWND hwnd, bool menu_open) {
-    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    if (menu_open) style &= ~WS_EX_TRANSPARENT;
-    else           style |= WS_EX_TRANSPARENT;
-    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
-    // Black is the transparent color key for the layered window; keep it
-    // active for both input states so rendering never becomes opaque.
-    SetLayeredWindowAttributes(hwnd, RGB(0, 0, 0), 0, LWA_COLORKEY);
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    const bool transparent = (style & WS_EX_TRANSPARENT) != 0;
+    if (transparent == !menu_open) return;
+
+    const LONG_PTR next = menu_open ? (style & ~WS_EX_TRANSPARENT)
+                                    : (style | WS_EX_TRANSPARENT);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
 struct overlay_frame_probe {
@@ -221,19 +228,34 @@ auto overlay_class::begin_scene() -> void {
             overlay_sync_placement(m_hwnd, client_origin.x, client_origin.y, new_width, new_height);
 
         if (new_width > 0 && new_height > 0 && (m_width != new_width || m_height != new_height)) {
-            m_width = new_width;
-            m_height = new_height;
-
-            if (m_render_target_view) { m_render_target_view->Release(); m_render_target_view = nullptr; }
-            if (m_swap_chain && m_device_context) {
+            bool resized = false;
+            if (m_swap_chain && m_device_context && m_device) {
+                if (m_render_target_view) { m_render_target_view->Release(); m_render_target_view = nullptr; }
                 m_device_context->OMSetRenderTargets(0, nullptr, nullptr);
-                if (SUCCEEDED(m_swap_chain->ResizeBuffers(0, m_width, m_height, DXGI_FORMAT_UNKNOWN, 0))) {
+
+                if (SUCCEEDED(m_swap_chain->ResizeBuffers(0, new_width, new_height, DXGI_FORMAT_UNKNOWN, 0))) {
+                    ID3D11Texture2D* back = nullptr;
+                    if (SUCCEEDED(m_swap_chain->GetBuffer(0, IID_PPV_ARGS(&back))) && back) {
+                        if (SUCCEEDED(m_device->CreateRenderTargetView(back, nullptr, &m_render_target_view)))
+                            resized = true;
+                        back->Release();
+                    }
+                }
+            }
+
+            if (resized) {
+                m_width = new_width;
+                m_height = new_height;
+            } else {
+                // Keep the previous logical size so the resize is retried next frame.
+                if (m_swap_chain && m_device && !m_render_target_view) {
                     ID3D11Texture2D* back = nullptr;
                     if (SUCCEEDED(m_swap_chain->GetBuffer(0, IID_PPV_ARGS(&back))) && back) {
                         m_device->CreateRenderTargetView(back, nullptr, &m_render_target_view);
                         back->Release();
                     }
                 }
+                logging::print("[overlay] resize to %dx%d failed; retrying", new_width, new_height);
             }
         }
     }
@@ -249,8 +271,8 @@ auto overlay_class::begin_scene() -> void {
 auto overlay_class::end_scene() -> void {
     if (!m_render_target_view) return;
 
-    // Pure black is the window's color key, so it renders fully transparent.
-    const float clear[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    // Clear to the window's transparent color key so the overlay is see-through.
+    const float clear[4] = { 1.0f / 255.0f, 0.0f, 1.0f / 255.0f, 1.0f };
     m_device_context->OMSetRenderTargets(1, &m_render_target_view, nullptr);
     m_device_context->ClearRenderTargetView(m_render_target_view, clear);
 
@@ -281,7 +303,7 @@ auto overlay_class::initialize() -> bool {
     m_height = rect.bottom - rect.top;
 
     overlay_remove_from_taskbar(m_hwnd);
-    SetLayeredWindowAttributes(m_hwnd, RGB(0, 0, 0), 0, LWA_COLORKEY);
+    SetLayeredWindowAttributes(m_hwnd, kTransparentKey, 0, LWA_COLORKEY);
 
     DXGI_SWAP_CHAIN_DESC sd{};
     sd.BufferCount = 2;
@@ -314,7 +336,11 @@ auto overlay_class::initialize() -> bool {
         logging::print("[overlay] back buffer acquisition failed");
         return false;
     }
-    m_device->CreateRenderTargetView(back, nullptr, &m_render_target_view);
+    if (FAILED(m_device->CreateRenderTargetView(back, nullptr, &m_render_target_view)) || !m_render_target_view) {
+        back->Release();
+        logging::print("[overlay] render target creation failed");
+        return false;
+    }
     back->Release();
 
     ImGui::CreateContext();

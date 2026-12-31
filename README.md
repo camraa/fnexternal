@@ -123,7 +123,8 @@ mode on behalf of the app.
   SDK offsets to walk `GWorld` / `GObjects` / `GNames`, refreshes an entity
   cache, and runs the feature workers (ESP, aimbot, triggerbot, radar, world).
 - **Overlay (`core/overlay/`):** its own layered, topmost, click-through DX11
-  window (black color-key transparency), rendering ImGui on top of the game
+  window (rare `RGB(1,0,1)` color-key transparency so black UI stays visible),
+  rendering ImGui on top of the game
   without touching the game process. Input is captured with Raw Input while the
   menu is open. It no longer launches `osk.exe`, so no On-Screen Keyboard window
   is opened and no white window can be left behind if the app is killed.
