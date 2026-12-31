@@ -5,6 +5,7 @@
 #include "../input/gui_input.hpp"
 #include "../features/features.hpp"
 #include "../input/controller.hpp"
+#include "../input/controller_menu.hpp"
 #include "../features/triggerbot/triggerbot.hpp"
 #include "../features/aimbot/aimbot.hpp"
 #include "../cache/cache.hpp"
@@ -28,6 +29,10 @@
 #pragma comment(lib, "shell32.lib")
 
 namespace {
+
+// Default menu toggle key (Insert). Matches the hint in the GUI and the Raw
+// Input sink, which ignores VK_INSERT so the toggle is polled here.
+constexpr int kMenuToggleKey = VK_INSERT;
 
 void overlay_limit_frame_queue(ID3D11Device* device) {
     if (!device) return;
@@ -258,7 +263,7 @@ auto overlay_class::begin_scene() -> void {
         if (msg.message == WM_QUIT) m_running = false;
     }
 
-    if (GetAsyncKeyState(VK_INSERT) & 1) m_menu_open = !m_menu_open;
+    if (GetAsyncKeyState(kMenuToggleKey) & 1) m_menu_open = !m_menu_open;
 
     const controller_input::state controller = controller_input::snapshot();
     static uint64_t controller_sequence = controller.menu_sequence;
@@ -268,6 +273,18 @@ auto overlay_class::begin_scene() -> void {
             gui_input::relevant_foreground())
             m_menu_open = !m_menu_open;
     }
+
+    controller_input::configure({
+        g_features.controller_enabled,
+        g_features.controller_navigation,
+        g_features.controller_enabled,
+        g_features.controller_aim_binding,
+        g_features.controller_trigger_binding,
+        g_features.controller_trigger_threshold,
+    }, (uintptr_t)m_game_hwnd, (uintptr_t)m_hwnd);
+    controller_input::feed_menu(ImGui::GetIO(), controller,
+                                g_features.controller_enabled && g_features.controller_navigation,
+                                gui_input::relevant_foreground());
 
     overlay_sync_input_style(m_hwnd, m_menu_open);
 
@@ -300,6 +317,10 @@ auto overlay_class::begin_scene() -> void {
 
     entity_cache.screen_width = (unsigned)m_width;
     entity_cache.screen_height = (unsigned)m_height;
+
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
 }
 
 auto overlay_class::end_scene() -> void {

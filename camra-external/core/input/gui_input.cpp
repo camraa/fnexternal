@@ -182,13 +182,26 @@ void update(bool menu_open, HWND game, HWND surface) {
 
     registered = RegisterRawInputDevices(devices, 2, sizeof(RAWINPUTDEVICE)) != FALSE;
 
+    if (!ImGui::GetCurrentContext()) return;
+    ImGuiIO& io = ImGui::GetIO();
     if (!menu_open) {
-        ImGuiIO& io = ImGui::GetIO();
         io.ClearInputKeys();
         io.ClearInputMouse();
+    } else {
+        // The overlay surface is another process's window (never focused), so
+        // Win32 mouse messages never reach our WndProc. Poll the cursor and the
+        // mouse buttons globally and feed them straight into ImGui.
+        POINT cursor{};
+        if (surface_window && GetCursorPos(&cursor) && ScreenToClient(surface_window, &cursor))
+            io.AddMousePosEvent((float)cursor.x, (float)cursor.y);
+        io.AddMouseButtonEvent(0, (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
+        io.AddMouseButtonEvent(1, (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
+        io.AddMouseButtonEvent(2, (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0);
+        io.AddMouseButtonEvent(3, (GetAsyncKeyState(VK_XBUTTON1) & 0x8000) != 0);
+        io.AddMouseButtonEvent(4, (GetAsyncKeyState(VK_XBUTTON2) & 0x8000) != 0);
     }
 
-    if (ImGui::GetCurrentContext()) ImGui::GetIO().AddFocusEvent(active && relevant_foreground());
+    io.AddFocusEvent(active && relevant_foreground());
 }
 
 void shutdown() {

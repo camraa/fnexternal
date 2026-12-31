@@ -15,8 +15,10 @@ controller support.
 > `run-20261231-215436`): code-integrity rejection fell back to kdmapper, the
 > vulnerable driver mapped `camra_kd.sys`, trace cleanup logged
 > `PiDDBCacheTable Cleaned` + `MmUnloadedDrivers Cleaned`, PEAUTH answered and
-> the Fortnite process was found from `F:\Epic Games\Fortnite`. EAC live
-> detection/ban risk remains untested.
+> the Fortnite process was found from `F:\Epic Games\Fortnite`. The overlay
+> render loop now starts after `workers started`, box ESP is on by default
+> (including in the Frontend lobby), and the menu toggle key is Insert. EAC
+> live detection/ban risk remains untested.
 
 ---
 
@@ -198,8 +200,9 @@ status above).
 5. Launch Fortnite. EAC starts with the game. Once the game process is found
    the app prints `target process found (pid: ...)`.
 6. Enter the lobby, then click **OK** on the `"Press OK once in lobby!"` prompt
-   so the app resolves the image base and starts the overlay.
-7. Press **Insert** to open the menu.
+   so the app resolves the image base and starts the overlay. The menu opens
+   on start (box ESP is enabled by default, including in the lobby).
+7. Press **Insert** to toggle the menu open/closed.
 
 > If the vulnerable driver fails to load with `0xC0000022`, EAC is still
 > running — stop `EasyAntiCheat_EOS` / `EasyAntiCheat_EOSSys` (or close the

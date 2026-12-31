@@ -7,7 +7,10 @@
 
 using namespace sdk;
 
+#include <Windows.h>
+
 #include <algorithm>
+#include <string>
 #include <unordered_set>
 
 using namespace std::chrono;
@@ -15,6 +18,48 @@ using namespace std::chrono;
 namespace {
 
 bool ptr_ok(uintptr_t p) { return p > 0x10000 && p < 0x7FFFFFFFFFFFll; }
+
+bool has_ci(const std::string& hay, const char* needle) {
+    std::string a = hay, b = needle;
+    for (auto& c : a) if (c >= 'A' && c <= 'Z') c += 32;
+    for (auto& c : b) if (c >= 'A' && c <= 'Z') c += 32;
+    return a.find(b) != std::string::npos;
+}
+
+std::string level_triplet(uintptr_t lvl) {
+    if (!lvl) return {};
+    const int32_t na = g_driver->read<int32_t>(lvl + offsets::object_name);
+    std::string a = na ? fname_p::get_fname(na) : std::string{};
+    const uintptr_t o1 = g_driver->read<uintptr_t>(lvl + offsets::object_outer);
+    const int32_t nb = o1 ? g_driver->read<int32_t>(o1 + offsets::object_name) : 0;
+    std::string b = nb ? fname_p::get_fname(nb) : std::string{};
+    const uintptr_t o2 = o1 ? g_driver->read<uintptr_t>(o1 + offsets::object_outer) : 0;
+    const int32_t nc = o2 ? g_driver->read<int32_t>(o2 + offsets::object_name) : 0;
+    std::string c = nc ? fname_p::get_fname(nc) : std::string{};
+    return a + "|" + b + "|" + c;
+}
+
+// The lobby is the Frontend level. Knowing this lets ESP keep drawing party
+// members while skipping the teammate filter (team ids are meaningless there).
+bool is_frontend_world(uintptr_t uworld) {
+    static uintptr_t cached_world = 0;
+    static uint64_t cached_at = 0;
+    static bool cached_result = false;
+    if (!uworld) return false;
+
+    const uint64_t now = GetTickCount64();
+    if (uworld == cached_world && now - cached_at < 1000) return cached_result;
+    cached_world = uworld;
+    cached_at = now;
+
+    std::string all = level_triplet(g_driver->read<uintptr_t>(uworld + offsets::persistent_level));
+    const uintptr_t lvldata = g_driver->read<uintptr_t>(uworld + offsets::levels);
+    const uintptr_t lvl = lvldata ? g_driver->read<uintptr_t>(lvldata) : 0;
+    all += ";";
+    all += level_triplet(lvl);
+    cached_result = has_ci(all, "Frontend");
+    return cached_result;
+}
 
 struct inst_scan_probe {
     int lvls_seen{ 0 };
@@ -115,7 +160,7 @@ void cache_system::probe_world() {
     local.local_player = lp;
     local.player_controller = pc;
     local.player_pawn = pawn;
-    in_lobby = !(game_state && pawn);
+    in_lobby = !(game_state && pawn) || is_frontend_world(w);
 }
 
 void cache_system::update_cache() {
@@ -168,7 +213,7 @@ void cache_system::update_cache() {
     local.local_player = lp;
     local.player_controller = pc;
     local.player_pawn = pawn;
-    in_lobby = !pawn;
+    in_lobby = !pawn || is_frontend_world(w);
 
     if (!in_lobby) {
         const uintptr_t ps = g_driver->read<uintptr_t>(pawn + offsets::player_state);

@@ -97,7 +97,8 @@ public:
     bool triggerbot_shotgun_only{ false };
 
     // ---- player esp ----
-    bool  visuals_enabled{ false };
+    // Enabled by default so ESP (box) is live in the lobby as soon as the overlay starts.
+    bool  visuals_enabled{ true };
     bool  box_esp{ true };
     int   box_style{ 0 };
     float box_visible_color[4]{ 0, 0.47f, 0.84f, 1 };

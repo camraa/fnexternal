@@ -6,6 +6,8 @@
 #include "../cache/cache.hpp"
 #include "../sdk/sdk.hpp"
 #include "../features/esp/esp_frame.hpp"
+#include "overlay/overlay.hpp"
+#include "input/controller.hpp"
 
 #include "../vendor/driver/driver.hpp"
 #include "../vendor/camra/camra_loader.hpp"
@@ -39,6 +41,7 @@ BOOL WINAPI lnc_ctrl_handler(DWORD type) {
 }
 
 void start_workers();
+void run_overlay();
 void supervisor_loop();
 void cache_loop();
 
@@ -258,6 +261,7 @@ void core_class::initialize() {
     if (!launcher::runtime_auth::permitted()) return;
 
     start_workers();
+    run_overlay();
 }
 
 
@@ -338,17 +342,46 @@ void cache_loop() {
 void start_workers() {
     logging::start_async();
 
+    controller_input::start_service();
     g_supervisor = std::jthread([](std::stop_token) { supervisor_loop(); });
     g_cache_worker = std::jthread([](std::stop_token) { cache_loop(); });
 
     logging::print("workers started");
 }
 
+// Runs on the main thread: owns the DX11 swap chain, ImGui context and the
+// window message pump until the session ends (unload requested or app shutdown).
+void run_overlay() {
+    if (!overlay.initialize()) {
+        logging::print("[overlay] initialization failed");
+        return;
+    }
+
+    runtime_frame_pacer pacer;
+    auto next = std::chrono::steady_clock::now();
+
+    while (launcher::runtime_auth::permitted() && overlay.is_running() && !overlay.unload_requested()) {
+        overlay.render();
+
+        next += runtime_frame_pacer::period;
+        pacer.wait_until(next);
+        if (std::chrono::steady_clock::now() - next > std::chrono::milliseconds(100))
+            next = std::chrono::steady_clock::now();
+    }
+
+    logging::print("[overlay] render loop ended (unload=%d)", overlay.unload_requested() ? 1 : 0);
+}
+
 } // namespace
 
 void core_class::cleanup() {
+    launcher::runtime_auth::stop();
+
     if (g_supervisor.joinable()) { g_supervisor.request_stop(); g_supervisor.join(); }
     if (g_cache_worker.joinable()) { g_cache_worker.request_stop(); g_cache_worker.join(); }
+
+    controller_input::stop_service();
+    overlay.shutdown();
 
     if (g_driver && g_driver->use_legacy) legacy::detach();
 
