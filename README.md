@@ -17,8 +17,12 @@ controller support.
 > `PiDDBCacheTable Cleaned` + `MmUnloadedDrivers Cleaned`, PEAUTH answered and
 > the Fortnite process was found from `F:\Epic Games\Fortnite`. The overlay
 > render loop now starts after `workers started`, box ESP is on by default
-> (including in the Frontend lobby), and the menu toggle key is Insert. EAC
-> live detection/ban risk remains untested.
+> (including in the Frontend lobby), and the menu toggle key is Insert. The
+> overlay first-frame `0xC0000005` crash (null Font Awesome merge font) is fixed
+> in `1f6adb9`; since no icon font resource is embedded yet, menu buttons render
+> short ASCII fallback labels (`CMB`, `VIS`, `LOOT`, …) (`68b7a39`). A standalone
+> overlay smoke test (menu open/close, window resizes, shutdown) passes without
+> crashing. EAC live detection/ban risk remains untested.
 
 ---
 
@@ -127,7 +131,10 @@ mode on behalf of the app.
   rendering ImGui on top of the game
   without touching the game process. Input is captured with Raw Input while the
   menu is open. It no longer launches `osk.exe`, so no On-Screen Keyboard window
-  is opened and no white window can be left behind if the app is killed.
+  is opened and no white window can be left behind if the app is killed. No
+  Font Awesome icon blob is embedded in this build, so the icon merge is skipped
+  (avoiding the first-frame `0xC0000005` crash from a null font blob) and menu
+  icon buttons display short ASCII labels instead.
 
 ### 3. Offsets (`updated_offsets/`, `core/sdk/offsets.hpp`)
 
@@ -369,8 +376,8 @@ the drivers first.
 | Service load fails with `STATUS_INVALID_IMAGE_HASH` | Expected with test signing off — the loader falls back to kdmapper automatically. With test signing on, make sure the test cert is trusted in LocalMachine Root / TrustedPublisher and the `.sys` is signed with it. |
 | Console stuck at `waiting for target process...` | Start Fortnite; the app watches for `FortniteClient-Win64-Shipping.exe` and retries every 15 s. |
 | `driver status unavailable` in the log | Normal after the first successful connection — the `SOFTWARE\DexzCHECK` key is cleaned up on success. |
-| Menu doesn't open | Press **Insert**; make sure the overlay initialized (`[overlay] initialized` in the log and a `CamraOverlayWindow` window). |
-| Crash / app exits right away | Check `logs\run-*.log` next to the exe (or in `%LOCALAPPDATA%\camra\logs`). A fatal error dialog also shows the exception code. |
+| Menu doesn't open | Press **Insert**; make sure the overlay initialized (`[overlay] initialized (resolution: ...)` in the log and a `CamraOverlayWindow` window). Menu buttons show short text labels (`CMB`, `VIS`, `LOOT`, …) because no icon font is embedded — that is expected. |
+| Crash / app exits right away | Check `logs\run-*.log` next to the exe (or in `%LOCALAPPDATA%\camra\logs`). A fatal error dialog also shows the exception code. `0xC0000005` on the first overlay frame was a null Font Awesome merge font, fixed in `1f6adb9` (rebuilt exe: 1,334,784 bytes with ASCII fallback labels from `68b7a39`). |
 | Game update broke ESP/aimbot | Offsets are stale — see [Updating offsets](#updating-offsets-after-a-fortnite-patch). |
 
 Driver status word (`HKLM\SOFTWARE\DexzCHECK\xx` before cleanup, logged as
