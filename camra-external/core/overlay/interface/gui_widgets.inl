@@ -365,8 +365,9 @@ inline void color_row(SettingId id, float* rgba) {
     ImGui::SetCursorScreenPos(strip);
     ImGui::Dummy(ImVec2(w, px(29)));
 
-    if (ImGui::ColorPicker4("##rgba", rgba, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview))
-        return;
+    // Always pop the ID: an early return on picker edits used to leak an ID
+    // stack entry every frame the color changed.
+    ImGui::ColorPicker4("##rgba", rgba, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);
 
     ImGui::PopID();
 }

@@ -354,6 +354,12 @@ auto overlay_class::initialize() -> bool {
     font_cfg.PixelSnapH = true;
 
     auto merge_icons = [&](float size) {
+        // The Font Awesome blob is not embedded in this build (it was never
+        // wired to a resource), so geist::font_awesome_data stays null. Adding
+        // a merge font with null data used to crash 0xC0000005 on the first
+        // NewFrame when stbtt_GetFontOffsetForIndex() dereferenced it while
+        // building the atlas. Skip the merge when no icon font is available.
+        if (!geist::font_awesome_data || geist::font_awesome_size <= 100) return;
         ImFontConfig icon_cfg{};
         icon_cfg.FontDataOwnedByAtlas = false;
         icon_cfg.MergeMode = true;
