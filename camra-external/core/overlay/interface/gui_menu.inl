@@ -83,12 +83,15 @@ inline void drag_header(ImVec2 position, const geometry& geo) {
     }
 }
 
-inline void center_icon(ImDrawList* draw, ImVec2 center, const char* icon, ImU32 ink) {
+inline void center_icon(ImDrawList* draw, ImVec2 center, const char* icon, ImU32 ink,
+                        const char* fallback = nullptr) {
+    if (!geist::icons_available() && fallback) icon = fallback;
+    if (!icon || !*icon) return;
     const ImVec2 ts = ImGui::CalcTextSize(icon);
     draw->AddText(center - ts * 0.5f, ink, icon);
 }
 
-inline bool rail_button(int id, const char* icon, const char* tooltip, float y) {
+inline bool rail_button(int id, const char* icon, const char* fallback, const char* tooltip, float y) {
     ImGui::PushID(id);
     ImGui::SetCursorPos(ImVec2(px(22), px(y)));
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -103,7 +106,7 @@ inline bool rail_button(int id, const char* icon, const char* tooltip, float y) 
     if (selected)
         dl->AddRectFilled(p + ImVec2(px(3), px(12)), p + ImVec2(px(5), px(29)), gray(241), px(1));
 
-    center_icon(dl, p + size * 0.5f, icon, selected ? color(accent) : color(muted));
+    center_icon(dl, p + size * 0.5f, icon, selected ? color(accent) : color(muted), fallback);
 
     if (hovered && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
         ImGui::SetTooltip("%s", tooltip);
@@ -140,14 +143,14 @@ inline bool module_row(int id) {
         state.favorites[id] = !state.favorites[id];
     const bool fav_hovered = ImGui::IsItemHovered();
     center_icon(dl, p + ImVec2(w - px(93), h * 0.5f), star_icon,
-                state.favorites[id] ? color(accent) : gray(fav_hovered ? 214 : 105));
+                state.favorites[id] ? color(accent) : gray(fav_hovered ? 214 : 105), "*");
     if (fav_hovered) ImGui::SetTooltip("Favorite");
 
     ImGui::SetCursorScreenPos(p + ImVec2(w - px(73), px(6)));
     const bool settings_hit = ImGui::InvisibleButton("##Settings", ImVec2(px(30), px(32)));
     const bool settings_hovered = ImGui::IsItemHovered();
     center_icon(dl, p + ImVec2(w - px(58), h * 0.5f), ICON_FA_COG,
-                (settings_hovered || selected) ? color(accent) : color(muted));
+                (settings_hovered || selected) ? color(accent) : color(muted), ">");
     if (settings_hovered) ImGui::SetTooltip("Settings");
     if (settings_hit) select_module(selected ? -1 : id);
 
@@ -383,7 +386,9 @@ inline void draw_detail(ui_state& ui, ImVec2 position, bool interactive) {
     const ImVec2 origin = position;
 
     dl->AddRectFilled(origin + ImVec2(px(14), px(14)), origin + ImVec2(px(49), px(49)), gray(51), px(8));
-    center_icon(dl, origin + ImVec2(px(31.5f), px(31.5f)), modules[ui.selected].icon, color(accent));
+    char icon_fallback[2] = { modules[ui.selected].name[0], 0 };
+    center_icon(dl, origin + ImVec2(px(31.5f), px(31.5f)), modules[ui.selected].icon, color(accent),
+                icon_fallback);
 
     dl->AddText(origin + ImVec2(px(61), px(16)), color(text_color), modules[ui.selected].name);
     dl->AddText(origin + ImVec2(px(61), px(34)), color(muted), "Module settings");
@@ -536,10 +541,12 @@ inline void draw_impl(bool requested_open) {
                                        "Profiles", "Favorites", "Settings" };
         const char* group_icons[] = { nullptr, ICON_FA_CROSSHAIRS, ICON_FA_EYE, ICON_FA_FOLDER,
                                       ICON_FA_SLIDERS, ICON_FA_SAVE, star_icon, ICON_FA_COG };
+        const char* group_short[] = { nullptr, "CMB", "VIS", "LOOT", "CLI", "PRO", "FAV", "SET" };
         const float rail_y[] = { 0, 82, 130, 178, 226, 383, 335, 431 };
 
         for (int id = 1; id <= group_settings; id++) {
-            if (rail_button(id, group_icons[id], group_labels[id], rail_y[id])) switch_group(id);
+            if (rail_button(id, group_icons[id], group_short[id], group_labels[id], rail_y[id]))
+                switch_group(id);
         }
 
         const bool focus_search = !capturing_key && !ImGui::IsAnyItemActive() &&
@@ -568,7 +575,8 @@ inline void draw_impl(bool requested_open) {
         if (state.query[0] && ImGui::IsKeyPressed(ImGuiKey_Escape)) switch_group(state.group);
 
         ImGui::SetCursorPos(ImVec2(px(483), px(55)));
-        if (icon_button("##HideMenu", power_icon, ImVec2(px(39), px(34)))) overlay_request_close();
+        if (icon_button("##HideMenu", power_icon, ImVec2(px(39), px(34)), false, "Hide"))
+            overlay_request_close();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hide menu (Insert)");
 
         const char* heading = state.query[0] ? "Search results" : group_labels[state.group];

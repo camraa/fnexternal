@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gui_input.hpp"
+#include "geist_fonts.hpp"
 #include "../../features/features.hpp"
 #include "../../features/radar/radar.hpp"
 #include "../../features/esp/esp.hpp"
@@ -49,6 +50,10 @@ inline void anchor(SettingId label) {
 
 inline void setting_label(ImVec2 p, const char* label, const char* icon) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (!geist::icons_available()) {
+        dl->AddText(p, color(text_color), label);
+        return;
+    }
     dl->AddText(p, color(muted), icon);
     dl->AddText(p + ImVec2(px(20), 0), color(text_color), label);
 }
@@ -95,7 +100,8 @@ inline float animation(ImGuiID id, float target, float duration = .12f) {
     return next;
 }
 
-inline bool icon_button(const char* id, const char* glyph, ImVec2 size, bool selected = false) {
+inline bool icon_button(const char* id, const char* glyph, ImVec2 size, bool selected = false,
+                        const char* fallback = nullptr) {
     ImGui::PushID(id);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool pressed = ImGui::InvisibleButton("##icon", size);
@@ -106,8 +112,9 @@ inline bool icon_button(const char* id, const char* glyph, ImVec2 size, bool sel
     const ImU32 fill = selected ? color(accent, .13f) : gray(30 + (int)(h * 12));
     dl->AddRectFilled(p, p + size, fill, px(7));
 
-    const ImVec2 ts = ImGui::CalcTextSize(glyph);
-    dl->AddText(p + (size - ts) * 0.5f, selected ? color(accent) : color(muted), glyph);
+    const char* shown = (!geist::icons_available() && fallback) ? fallback : glyph;
+    const ImVec2 ts = ImGui::CalcTextSize(shown);
+    dl->AddText(p + (size - ts) * 0.5f, selected ? color(accent) : color(muted), shown);
 
     ImGui::PopID();
     return pressed;

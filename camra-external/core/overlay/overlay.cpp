@@ -359,7 +359,7 @@ auto overlay_class::initialize() -> bool {
         // a merge font with null data used to crash 0xC0000005 on the first
         // NewFrame when stbtt_GetFontOffsetForIndex() dereferenced it while
         // building the atlas. Skip the merge when no icon font is available.
-        if (!geist::font_awesome_data || geist::font_awesome_size <= 100) return;
+        if (!geist::icons_available()) return;
         ImFontConfig icon_cfg{};
         icon_cfg.FontDataOwnedByAtlas = false;
         icon_cfg.MergeMode = true;
