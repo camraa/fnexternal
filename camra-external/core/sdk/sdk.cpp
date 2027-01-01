@@ -331,7 +331,9 @@ std::string engine_class::get_platform(uintptr_t player_state, char* out, size_t
     g_driver->read_memory(ptr, wide, sizeof(wide));
     if (g_driver->last_status != 0) return {};
 
-    for (size_t i = 0; i + 1 < size && i < 15 && wide[i]; i++) out[i] = (char)wide[i];
+    size_t i = 0;
+    for (; i + 1 < size && i < 15 && wide[i]; i++) out[i] = (char)wide[i];
+    out[i] = 0;
     return out;
 }
 

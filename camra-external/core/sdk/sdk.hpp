@@ -48,17 +48,22 @@ public:
         return mixed ^ (mixed >> 13);
     }
 
+    // A real encrypted index cannot exceed the name pool. Garbage/stale reads
+    // (e.g. a negative int32 object_name cast to uint32) would otherwise spin
+    // for billions of rounds on the cache thread; cap the chain at 16M rounds.
+    static constexpr uint32_t kMaxDecryptRounds = 0x01000000u;
+
     // NameIndex(enc) = Value(enc - 1, NameIndexKey) + 1.
     // Value applies name_key_step; iteration count to be verified live against a known name.
     static uint32_t decrypt_index(uint32_t enc) {
-        if (!enc) return 0;
+        if (!enc || enc - 1u > kMaxDecryptRounds) return 0;
         uint32_t v = kNameIndexKey;
         for (uint32_t i = 0; i < enc - 1u; i++) v = name_key_step(v);
         return v + 1u;
     }
 
     static int32_t decrypt_number(uint32_t enc) {
-        if (!enc) return -1;
+        if (!enc || enc - 1u > kMaxDecryptRounds) return -1;
         uint32_t v = kNameIndexKey;
         for (uint32_t i = 0; i < enc - 1u; i++) v = name_key_step(v);
         return (int32_t)v;
