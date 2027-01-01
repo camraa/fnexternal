@@ -2,6 +2,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #endif
 #include "interface.hpp"
+#include "geist_fonts.hpp"
 
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "../../../vendor/imgui/imgui_internal.h"
@@ -95,10 +96,12 @@ auto interface_class::draw_spectators() -> void {
     if (!overlay.is_menu_open()) flags |= ImGuiWindowFlags_NoMove;
 
     if (ImGui::Begin("##spectators", nullptr, flags)) {
-        ImGui::PushStyleColor(ImGuiCol_Text, MEM_ACCENT);
-        ImGui::TextUnformatted(ICON_FA_EYE);
-        ImGui::PopStyleColor();
-        ImGui::SameLine();
+        if (geist::icons_available()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, MEM_ACCENT);
+            ImGui::TextUnformatted(ICON_FA_EYE);
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+        }
         ImGui::TextUnformatted("Spectators");
 
         ImGui::SameLine(ImGui::GetWindowWidth() - 40.0f);
@@ -151,7 +154,7 @@ auto interface_class::draw_spectators() -> void {
 }
 
 auto interface_class::draw_debug() -> void {
-    if (!g_features.debug_logging) return;
+    if (!g_features.debug_logging || !g_driver) return;
 
     if (this->esp_font) ImGui::PushFont(this->esp_font);
 

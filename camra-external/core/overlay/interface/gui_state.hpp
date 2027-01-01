@@ -23,6 +23,7 @@ struct tween {
 
 inline bool matches(const char* text, const char* query) {
     if (!query || !*query) return true;
+    if (!text) return false;
     for (const char* start = text; *start; ++start) {
         const char* a = start;
         const char* b = query;

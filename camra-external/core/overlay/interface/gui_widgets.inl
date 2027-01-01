@@ -49,8 +49,9 @@ inline void anchor(SettingId label) {
 }
 
 inline void setting_label(ImVec2 p, const char* label, const char* icon) {
+    if (!label) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (!geist::icons_available()) {
+    if (!geist::icons_available() || !icon) {
         dl->AddText(p, color(text_color), label);
         return;
     }
@@ -92,6 +93,7 @@ inline void setting_heading(SettingId id, const char* icon) {
 
 inline float animation(ImGuiID id, float target, float duration = .12f) {
     ImGuiStorage* storage = ImGui::GetStateStorage();
+    if (!storage) return target;
     const float old = storage->GetFloat(id, target);
     const float dt = ImGui::GetIO().DeltaTime;
     float next = target + (old - target) * std::exp(-dt * 5.0f / duration);
@@ -113,6 +115,7 @@ inline bool icon_button(const char* id, const char* glyph, ImVec2 size, bool sel
     dl->AddRectFilled(p, p + size, fill, px(7));
 
     const char* shown = (!geist::icons_available() && fallback) ? fallback : glyph;
+    if (!shown) shown = "";
     const ImVec2 ts = ImGui::CalcTextSize(shown);
     dl->AddText(p + (size - ts) * 0.5f, selected ? color(accent) : color(muted), shown);
 
@@ -121,6 +124,7 @@ inline bool icon_button(const char* id, const char* glyph, ImVec2 size, bool sel
 }
 
 inline bool toggle(const char* id, bool* value) {
+    if (!value) return false;
     ImGui::PushID(id);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec2 size(px(36), px(26));
@@ -143,6 +147,7 @@ inline bool toggle(const char* id, bool* value) {
 }
 
 inline bool toggle_row(SettingId id, bool* value) {
+    if (!value) return false;
     anchor(id);
     const char* label = setting_text(id);
     ImGui::PushID(label);
@@ -188,6 +193,7 @@ inline void section(const char* label) {
 }
 
 inline void combo(SettingId id, int* value, const char* const* items, int count) {
+    if (!value || !items || count <= 0) return;
     anchor(id);
     const char* label = setting_text(id);
     ImGui::PushID(label);
@@ -211,6 +217,7 @@ inline void combo(SettingId id, int* value, const char* const* items, int count)
 }
 
 inline void multi_combo(SettingId id, const char* const* items, bool* values, int count) {
+    if (!items || !values || count <= 0) return;
     anchor(id);
     const char* label = setting_text(id);
     ImGui::PushID(label);
@@ -241,6 +248,7 @@ inline void multi_combo(SettingId id, const char* const* items, bool* values, in
 }
 
 inline void slider(SettingId id, float* value, float lo, float hi, const char* format) {
+    if (!value) return;
     anchor(id);
     const char* label = setting_text(id);
     ImGui::PushID(label);
@@ -302,6 +310,7 @@ inline void slider(SettingId id, float* value, float lo, float hi, const char* f
 }
 
 inline void slider_int(SettingId id, int* value, int lo, int hi, const char* format) {
+    if (!value) return;
     float temp = (float)*value;
     const size_t before = 0;
     (void)before;
@@ -317,6 +326,7 @@ inline void slider_int(SettingId id, int* value, int lo, int hi, const char* for
 }
 
 inline void color_row(SettingId id, float* rgba) {
+    if (!rgba) return;
     anchor(id);
     const char* label = setting_text(id);
     ImGui::PushID(label);
@@ -401,6 +411,7 @@ inline int* capturing_key = nullptr;
 inline bool release_capture = false;
 
 inline void key_binding(SettingId id, int* key) {
+    if (!key) return;
     anchor(id);
     ImGui::PushID(setting_text(id));
     setting_heading(id, keyboard_icon);

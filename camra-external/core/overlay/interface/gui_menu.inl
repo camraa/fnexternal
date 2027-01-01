@@ -40,6 +40,7 @@ struct ui_state {
 inline ui_state state{};
 
 inline void select_module(int id, SettingId setting = SettingId::None) {
+    if (id < -1 || id >= ModuleCount) return;
     if (id != state.selected) {
         state.panel_scroll = {};
         capturing_key = nullptr;
@@ -57,6 +58,7 @@ inline void select_module(int id, SettingId setting = SettingId::None) {
 }
 
 inline void switch_group(int id) {
+    if (id < group_modules || id > group_settings) return;
     if (id != state.group) select_module(-1);
     state.group = id;
     state.query[0] = 0;
@@ -116,6 +118,7 @@ inline bool rail_button(int id, const char* icon, const char* fallback, const ch
 }
 
 inline bool module_row(int id) {
+    if (id < 0 || id >= ModuleCount) return false;
     ImGui::PushID(id);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = ImGui::GetContentRegionAvail().x;
@@ -284,6 +287,7 @@ inline void profiles() {
     section("Profiles");
     ImGui::TextWrapped("Save or restore your settings in one of three slots.");
 
+    if (state.profile < 0 || state.profile > 2) state.profile = 0;
     const char* slots[] = { "Profile 1", "Profile 2", "Profile 3" };
     combo(SettingId::SelectedProfile, &state.profile, slots, 3);
 
@@ -365,7 +369,7 @@ inline void settings_page() {
 }
 
 inline void draw_detail(ui_state& ui, ImVec2 position, bool interactive) {
-    if (ui.selected < 0) return;
+    if (ui.selected < 0 || ui.selected >= ModuleCount) return;
 
     const ImVec2 size(px(detail_width), px(menu_height));
     ImGui::SetNextWindowPos(position);
@@ -489,6 +493,9 @@ inline void draw_impl(bool requested_open) {
     g_interface_ref().panel_size = ImVec2(0, 0);
 
     if (openness <= .001f) return;
+
+    if (state.group < group_modules || state.group > group_settings) state.group = group_modules;
+    if (state.selected < -1 || state.selected >= ModuleCount) state.selected = -1;
 
     const bool detail_open = state.selected >= 0;
     const geometry geo = layout(io.DisplaySize.x, io.DisplaySize.y, detail_open);

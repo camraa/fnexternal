@@ -162,8 +162,8 @@ HWND overlay_find_game_window(DWORD driver_pid) {
 }
 
 // Own overlay window instead of hijacking osk.exe: it is transparent via a
-// black color key, disappears automatically if the process is killed, and can
-// never leave a white On-Screen Keyboard window behind.
+// color key (see kTransparentKey), disappears automatically if the process is
+// killed, and can never leave a white On-Screen Keyboard window behind.
 HWND overlay_create_window() {
     const HINSTANCE instance = GetModuleHandleW(nullptr);
 
@@ -269,7 +269,7 @@ auto overlay_class::begin_scene() -> void {
 }
 
 auto overlay_class::end_scene() -> void {
-    if (!m_render_target_view) return;
+    if (!m_render_target_view || !m_device_context || !m_swap_chain) return;
 
     // Clear to the window's transparent color key so the overlay is see-through.
     const float clear[4] = { 1.0f / 255.0f, 0.0f, 1.0f / 255.0f, 1.0f };
@@ -283,6 +283,11 @@ auto overlay_class::end_scene() -> void {
 }
 
 auto overlay_class::initialize() -> bool {
+    if (!g_driver) {
+        logging::print("[overlay] driver not initialized");
+        return false;
+    }
+
     SetProcessDPIAware();
 
     m_game_hwnd = overlay_find_game_window(g_driver->pid);

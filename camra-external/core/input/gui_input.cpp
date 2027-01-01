@@ -85,9 +85,9 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
 
         UINT size = 0;
         GetRawInputData((HRAWINPUT)lparam, RID_INPUT, nullptr, &size, sizeof(RAWINPUTHEADER));
-        if (!size || size > 512) break;
+        alignas(RAWINPUT) BYTE buffer[512]{};
+        if (size < sizeof(RAWINPUTHEADER) || size > sizeof(buffer)) break;
 
-        BYTE buffer[512]{};
         if (GetRawInputData((HRAWINPUT)lparam, RID_INPUT, buffer, &size, sizeof(RAWINPUTHEADER)) != size)
             break;
 
@@ -134,7 +134,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
         if (down && io.WantTextInput && !(keyboard_state[VK_CONTROL] & 0x80)) {
             WCHAR chars[8]{};
             const int count = ToUnicodeEx(mapped, scancode, keyboard_state, chars, 8, 4, nullptr);
-            for (int i = 0; i < count; i++) io.AddInputCharacter(chars[i]);
+            for (int i = 0; i < count && i < 8; i++) io.AddInputCharacter(chars[i]);
         }
         break;
     }
@@ -188,9 +188,9 @@ void update(bool menu_open, HWND game, HWND surface) {
         io.ClearInputKeys();
         io.ClearInputMouse();
     } else {
-        // The overlay surface is another process's window (never focused), so
-        // Win32 mouse messages never reach our WndProc. Poll the cursor and the
-        // mouse buttons globally and feed them straight into ImGui.
+        // The overlay window uses WS_EX_NOACTIVATE and never takes focus, so
+        // Win32 mouse messages cannot be relied on for ImGui. Poll the cursor
+        // and mouse buttons globally and feed them straight into ImGui.
         POINT cursor{};
         if (surface_window && GetCursorPos(&cursor) && ScreenToClient(surface_window, &cursor))
             io.AddMousePosEvent((float)cursor.x, (float)cursor.y);

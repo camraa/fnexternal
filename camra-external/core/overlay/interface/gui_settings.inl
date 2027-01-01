@@ -222,6 +222,7 @@ inline void text_settings() {
 }
 
 inline void module_settings(int id) {
+    if (id < 0 || id >= ModuleCount) return;
     const bool is_visual = (modules[id].category == 2 && id != Visuals);
     if (is_visual && !g_features.visuals_enabled) {
         ImGui::PushStyleColor(ImGuiCol_Text, muted);
@@ -307,6 +308,7 @@ inline void module_settings(int id) {
             weapon_config* cfg = &g_features.shared_cfg;
             if (g_features.aimbot_weapon_mode == 1) {
                 static int weapon = 0;
+                if (weapon < 0 || weapon >= 6) weapon = 0;
                 const char* names[] = { "Rifle", "Shotgun", "SMG", "Sniper", "Pistol", "Melee" };
                 combo(SettingId::Weapon, &weapon, names, 6);
                 weapon_config* cfgs[] = { &g_features.rifle_cfg, &g_features.shotgun_cfg,
